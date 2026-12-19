@@ -33,7 +33,8 @@ from .data import get_history
 from .strategy import compute_features
 
 UA = {"User-Agent": "Mozilla/5.0 (forex-agent research client)"}
-BIS_AREA = {"USD": "US", "EUR": "XM", "GBP": "GB", "JPY": "JP", "AUD": "AU", "CHF": "CH", "CAD": "CA", "NZD": "NZ"}
+BIS_AREA = {"USD": "US", "EUR": "XM", "GBP": "GB", "JPY": "JP", "AUD": "AU", "CHF": "CH", "CAD": "CA", "NZD": "NZ",
+            "NOK": "NO", "SEK": "SE"}
 COT_CODE = {"EUR": "099741", "GBP": "096742", "JPY": "097741", "AUD": "232741",
             "CHF": "092741", "CAD": "090741", "NZD": "112741"}
 CB_RSS = {

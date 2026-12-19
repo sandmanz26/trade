@@ -8,6 +8,8 @@
   approve ID | reject ID   Setujui/tolak sinyal (mode approval)
   pause | resume      Jeda/lanjutkan agen
   close-all           Tutup semua posisi milik agen
+  carry               Perbarui & tampilkan pelacak prospektif carry (portofolio bayangan)
+  carry-reset         Hapus riwayat pelacak carry dan mulai ulang dari hari ini
 """
 from __future__ import annotations
 
@@ -62,6 +64,14 @@ def main(argv: list[str]) -> int:
         print("Agen dilanjutkan.")
     elif cmd == "close-all":
         agent.close_all()
+    elif cmd in ("carry", "carry-reset"):
+        from .carry_tracker import CarryTracker
+        src = None if cfg.get("broker", "paper") == "paper" else agent.broker
+        tr = CarryTracker(cfg, agent.j, src)
+        if cmd == "carry-reset":
+            tr.reset()
+        st = tr.update()
+        print(json.dumps({"state": st, "evaluation": tr.evaluation()}, indent=2, default=str))
     else:
         print(__doc__)
         return 1

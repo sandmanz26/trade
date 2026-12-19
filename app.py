@@ -63,8 +63,8 @@ banner = f"Broker: **{cfg['broker'].upper()}**{' — 🔴 AKUN LIVE (UANG NYATA)
 st.caption("⚠️ Trading forex berleverage berisiko tinggi; 74–89% akun ritel CFD merugi (ESMA). "
            "Tidak ada sistem yang menjamin profit. Gunakan simulasi/demo minimal 3–6 bulan sebelum memakai uang nyata.")
 
-tab_dash, tab_sig, tab_res, tab_bt, tab_log, tab_set = st.tabs(
-    ["📊 Dashboard", "🔔 Sinyal", "🔬 Riset", "🧪 Backtest", "📒 Jurnal", "⚙️ Pengaturan"])
+tab_dash, tab_sig, tab_res, tab_carry, tab_bt, tab_log, tab_set = st.tabs(
+    ["📊 Dashboard", "🔔 Sinyal", "🔬 Riset", "📈 Carry (prospektif)", "🧪 Backtest", "📒 Jurnal", "⚙️ Pengaturan"])
 
 # ---------------------------------------------------------------- DASHBOARD
 with tab_dash:
@@ -205,6 +205,69 @@ with tab_res:
             st.subheader("Headline terbaru")
             for h in rep.get("headlines", [])[:15]:
                 st.markdown(f"- {h}")
+
+# ---------------------------------------------------------------- CARRY PROSPEKTIF
+with tab_carry:
+    from forex_agent.carry_tracker import (CCY_PAIR, EVAL_MAX_DD, EVAL_MIN_MONTHS, EVAL_MIN_SHARPE,
+                                           CarryTracker)
+    st.markdown(
+        "**Portofolio bayangan** strategi carry — dilacak **ke depan saja** sejak tanggal mulai, "
+        "tanpa order sungguhan. Backtest sudah tidak bisa memberi bukti baru; hanya kinerja ke depan "
+        "dengan swap broker Anda yang jujur. Aturan sama dengan sleeve carry varian B (lihat docs/RESEARCH.md).")
+    src = None if cfg.get("broker", "paper") == "paper" else agent.broker
+    tracker = CarryTracker(cfg, j, src)
+    c1, c2 = st.columns(2)
+    if c1.button("🔄 Perbarui pelacak sekarang", width="stretch"):
+        with st.spinner("Mengambil harga, suku bunga, dan tabel swap..."):
+            try:
+                tracker.update()
+                st.success("Diperbarui.")
+            except Exception as exc:  # noqa: BLE001
+                st.error(f"Gagal: {exc}")
+    if c2.button("♻️ Mulai ulang dari hari ini", width="stretch"):
+        st.session_state["confirm_carry_reset"] = True
+    if st.session_state.get("confirm_carry_reset"):
+        st.warning("Riwayat pelacakan akan dihapus. Lanjutkan?")
+        a, b = st.columns(2)
+        if a.button("Ya, mulai ulang"):
+            tracker.reset()
+            tracker.update()
+            st.session_state["confirm_carry_reset"] = False
+            st.rerun()
+        if b.button("Batal", key="carry_cancel"):
+            st.session_state["confirm_carry_reset"] = False
+            st.rerun()
+
+    stt, ev = tracker.state(), tracker.evaluation()
+    if not stt:
+        st.info("Belum dimulai. Klik 'Perbarui pelacak sekarang' — pelacak juga diperbarui otomatis tiap siklus agen.")
+    else:
+        m = st.columns(5)
+        m[0].metric("Mulai", ev["start"])
+        m[1].metric("Durasi", f"{ev['months']:.1f} / {EVAL_MIN_MONTHS} bln")
+        m[2].metric("Return", f"{ev['total_return']:.2%}")
+        m[3].metric("Max drawdown", f"{ev['max_drawdown']:.2%}")
+        m[4].metric("Sharpe", f"{ev['sharpe']:.2f} ± {ev['sharpe_se']:.2f}" if "sharpe" in ev else "—",
+                    help="± = galat baku; butuh bertahun-tahun data agar bermakna")
+        (st.success if ev["verdict"].startswith("LULUS") else st.warning if ev["verdict"].startswith("TIDAK")
+         else st.info)(ev["verdict"])
+        st.caption(f"Kriteria (ditetapkan sebelumnya): ≥ {EVAL_MIN_MONTHS} bulan, Sharpe neto ≥ {EVAL_MIN_SHARPE}, "
+                   f"max drawdown > {EVAL_MAX_DD:.0%}. Total swap: {ev['swap_total']:+.2%} · "
+                   f"total biaya spread: {ev['cost_total']:.2%}.")
+        hist = pd.DataFrame(tracker.history())
+        if len(hist) > 1:
+            hist["tanggal"] = pd.to_datetime(hist["date"])
+            line_chart(hist[["tanggal", "nav"]], "tanggal", "nav", "NAV (1 = mulai)", fmt=".4f")
+        lr = stt.get("last_rebalance", {})
+        st.subheader(f"Posisi saat ini (rebalance {lr.get('date', '-')}, leverage {lr.get('leverage', '-')}x)")
+        rows = [{"Mata uang": c, "Pair broker": CCY_PAIR[c],
+                 "Eksposur (% NAV, + = long vs USD)": round(stt["exposures"].get(c, 0) * 100, 1),
+                 "Selisih bunga vs USD (%)": lr.get("signal_pct", {}).get(c),
+                 "Swap tahunan posisi ini": f"{lr.get('swap_annual', {}).get(c, 0):+.2%}"} for c in CCY_PAIR]
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+        st.caption("Sumber swap: " + ", ".join(lr.get("swap_sources", [])) +
+                   ". Agar akurat, isi `carry_tracker.swap_overrides` di config.yaml dengan swap broker Anda "
+                   "(%/thn), atau gunakan broker MT5/OANDA agar dibaca otomatis.")
 
 # ---------------------------------------------------------------- BACKTEST
 with tab_bt:

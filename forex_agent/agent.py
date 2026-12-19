@@ -109,6 +109,7 @@ class ForexAgent:
         summary["account"] = acct
 
         rep = self.research()
+        self.update_carry_tracker()
         tradeable = approved_pairs(rep)
         events = fetch_calendar(self.cfg) if self.cfg["research"].get("use_calendar") else []
         positions = self.broker.get_positions()
@@ -212,6 +213,19 @@ class ForexAgent:
                 summary["actions"].append(f"pending {sig.action} {pair}")
         self._expire_pending()
         return summary
+
+    def update_carry_tracker(self) -> None:
+        """Perbarui portofolio bayangan carry. Kegagalannya tidak pernah menghentikan trading."""
+        if not (self.cfg.get("carry_tracker") or {}).get("enabled", True):
+            return
+        from .carry_tracker import CarryTracker
+        try:
+            src = None if self.cfg.get("broker", "paper") == "paper" else self.broker
+            st = CarryTracker(self.cfg, self.j, src).update()
+            if st:
+                self.j.set("carry_track_last_ok", now_iso())
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Pelacak carry gagal diperbarui: {exc}", "WARN")
 
     def _record_analysis(self, rep: dict, tradeable: dict) -> None:
         """Simpan analisis terbaru semua pair (untuk ditampilkan di UI: mengapa trade / tidak)."""

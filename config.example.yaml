@@ -29,3 +29,10 @@ mt5:
 oanda:
   environment: practice
   account_id: ""
+
+carry_tracker:
+  enabled: true            # portofolio carry bayangan (tanpa order sungguhan)
+  # Swap broker Anda, %/thn atas notional (+ = diterima). Lihat spesifikasi kontrak di platform broker.
+  swap_overrides: {}
+  #  AUDUSD: {long: -0.3, short: -1.7}
+  #  USDJPY: {long: 1.9, short: -4.6}

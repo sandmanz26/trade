@@ -63,6 +63,37 @@ class MT5Broker(Broker):
         df.index = pd.to_datetime(df.pop("time"), unit="s", utc=True)
         return df[["open", "high", "low", "close"]]
 
+    def get_swap_rates(self, pairs: list[str]) -> dict[str, dict]:
+        """Swap broker dikonversi ke desimal tahunan (+ = diterima) atas notional.
+
+        swap_mode MT5: 1 = poin/lot/hari, 4 = mata uang deposit/lot/hari,
+        5/6 = bunga tahunan (%). Mode lain -> tidak dikonversi (dipakai model).
+        """
+        m, out = self.mt5, {}
+        acct_ccy = m.account_info().currency
+        for pair in pairs:
+            try:
+                s = self.sym(pair)
+                info = m.symbol_info(s)
+                tick = m.symbol_info_tick(s)
+                if info is None or tick is None:
+                    continue
+                price = (tick.bid + tick.ask) / 2
+                mode = info.swap_mode
+                if mode == 1:      # poin per lot per hari
+                    conv = lambda v: v * info.point * 365 / price  # noqa: E731
+                elif mode == 4 and acct_ccy == "USD":  # USD per lot per hari
+                    notional_usd = info.trade_contract_size * (price if pair.endswith("USD") else 1.0)
+                    conv = lambda v, n=notional_usd: v * 365 / n  # noqa: E731
+                elif mode in (5, 6):  # bunga tahunan %
+                    conv = lambda v: v / 100  # noqa: E731
+                else:
+                    continue
+                out[pair] = {"long": conv(info.swap_long), "short": conv(info.swap_short)}
+            except Exception:  # noqa: BLE001
+                continue
+        return out
+
     def get_positions(self) -> list[dict]:
         out = []
         for p in self.mt5.positions_get() or []:

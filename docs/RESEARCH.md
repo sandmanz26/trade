@@ -157,7 +157,7 @@ Total konfigurasi yang dicatat diuji: ~11 (dipakai untuk Deflated Sharpe). **Kes
 
 1. Jalankan mode **paper** minimal 3–6 bulan; bandingkan hasil nyata dengan ekspektasi backtest.
 2. Bila ingin melangkah ke strategi multi-aset (varian C), perlu broker yang menyediakan CFD emas/indeks dan uji ulang dengan **tabel swap broker Anda sendiri**.
-3. Varian B sudah diuji (gagal). Jika suatu saat Anda punya akses biaya pendanaan rendah (mis. akun dengan swap mendekati suku bunga antarbank, atau futures valas), varian *carry* layak diuji ulang **secara prospektif** (paper trading ke depan), bukan dengan mengulang backtest pada data yang sama.
+3. Varian B sudah diuji (gagal). Jika suatu saat Anda punya akses biaya pendanaan rendah (mis. akun dengan swap mendekati suku bunga antarbank, atau futures valas), varian *carry* layak diuji ulang **secara prospektif** (paper trading ke depan), bukan dengan mengulang backtest pada data yang sama. **Sudah diterapkan**: `forex_agent/carry_tracker.py` melacak portofolio carry bayangan mulai 18 Des 2026 dengan swap broker Anda; kriteria evaluasi (≥ 24 bulan, Sharpe neto ≥ 0,3, max DD > −20%) ditetapkan sebelumnya. Catatan: dengan markup 1%/thn, swap long AUD pun negatif (−0,28%/thn) — markup broker menentukan apakah carry ritel bisa bekerja sama sekali.
 4. Jangan menaikkan risiko per trade untuk "mengejar" return; itu jalur yang membuat 74–89% trader ritel rugi.
 
 ## Daftar pustaka utama

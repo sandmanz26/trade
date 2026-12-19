@@ -75,6 +75,13 @@ DEFAULTS: dict[str, Any] = {
         "slippage_pips": 0.3,
         "swap_markup_annual": 0.01,  # markup swap broker (1%/thn dari notional) di atas selisih suku bunga
     },
+    # Pelacak prospektif carry (portofolio bayangan, tanpa order sungguhan)
+    "carry_tracker": {
+        "enabled": True,
+        # Isi dengan swap broker Anda (%/thn atas notional, + = diterima) bila broker tidak bisa dibaca otomatis:
+        # "swap_overrides": {"AUDUSD": {"long": 0.2, "short": -2.1}},
+        "swap_overrides": {},
+    },
     "oanda": {"environment": "practice", "account_id": "", "token_env": "OANDA_API_TOKEN"},
     "mt5": {"login": 0, "server": "", "password_env": "MT5_PASSWORD", "path": "", "magic": 260419,
             "symbol_suffix": ""},

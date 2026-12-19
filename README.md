@@ -67,6 +67,17 @@ python -m forex_agent status
 ```bash
 python -m forex_agent backtest USDCAD
 ```
+```bash
+python -m forex_agent carry
+```
+
+## Pelacak carry prospektif (portofolio bayangan)
+Strategi carry gagal di backtest dengan biaya ritel, tetapi komponen carry-nya positif untuk biaya institusi (lihat `docs/RESEARCH.md` §4.3). Bukti baru yang jujur hanya bisa datang dari kinerja **ke depan**. Karena itu agen melacak portofolio carry bayangan:
+- dimulai dari hari pertama dijalankan (NAV = 1,0), **tanpa backfill** dan **tanpa order sungguhan**;
+- aturan sama persis dengan sleeve carry yang dibekukan: 8 mata uang vs USD, rebalance bulanan, netral-dolar, target volatilitas 8%;
+- swap memakai **tabel broker Anda**: dibaca otomatis dari MT5/OANDA, atau isi manual `carry_tracker.swap_overrides` di `config.yaml` (%/thn, + = diterima). Tanpa itu dipakai model: selisih suku bunga BIS − markup 1%;
+- diperbarui otomatis setiap siklus agen; lihat tab **📈 Carry (prospektif)**;
+- kriteria (ditetapkan sebelumnya): minimal **24 bulan**, Sharpe neto ≥ 0,3, max drawdown > −20%. Sebelum itu, hasil apa pun dianggap terlalu dini.
 
 ## Memilih platform
 | Tahap | Broker | Pengaturan |

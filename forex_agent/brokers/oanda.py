@@ -71,6 +71,17 @@ class OandaBroker(Broker):
         df.index = pd.to_datetime(df.pop("time"), utc=True)
         return df
 
+    def get_swap_rates(self, pairs: list[str]) -> dict[str, dict]:
+        """Financing rate OANDA (desimal tahunan; + = diterima) untuk long/short."""
+        insts = ",".join(to_instrument(p) for p in pairs)
+        js = self._req("GET", f"/v3/accounts/{self.account}/instruments", params={"instruments": insts})
+        out = {}
+        for ins in js.get("instruments", []):
+            fin = ins.get("financing") or {}
+            if "longRate" in fin:
+                out[from_instrument(ins["name"])] = {"long": float(fin["longRate"]), "short": float(fin["shortRate"])}
+        return out
+
     def get_positions(self) -> list[dict]:
         trades = self._req("GET", f"/v3/accounts/{self.account}/openTrades")["trades"]
         out = []
