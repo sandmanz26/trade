@@ -105,9 +105,11 @@ Kriteria lulus (ditetapkan sebelum uji): Sharpe neto 2005–2026 ≥ 0,3 **dan**
 |---|---|---|---|---|---|---|---|---|
 | A. Dollar carry (LRV 2014), target vol 8% | −0,25 | −0,29 | −1,12 | −0,16 | +0,28 | −53% | 0,00 | ❌ |
 | C. TSMOM 12 bln multi-aset (7 FX + emas, Brent, S&P500, DAX, Nikkei), target vol 10% | +0,18 | +0,31 | +0,46 | −0,10 | +0,06 | −27% | 0,16 | ❌ |
-| B. Carry+Value+Momentum 1/N | — tidak diuji: butuh data CPI/kurs riil yang belum terpasang | | | | | | | — |
+| B. Carry+Value+Momentum 1/N | *spesifikasi dibekukan 19 Des 2026 (lihat di bawah); hasil menyusul* | | | | | | | — |
 
-Total konfigurasi yang dicatat diuji: ~10 (dipakai untuk Deflated Sharpe). **Kesimpulan jujur**: tidak ada strategi sederhana yang kami uji memiliki edge yang kuat dan stabil setelah biaya ritel pada 2016–2026. Varian C (multi-aset) paling menjanjikan dan konsisten dengan literatur — diversifikasi lintas kelas aset lebih berharga daripada mengutak-atik indikator — tetapi belum memenuhi ambang. Sesuai komitmen awal, kami **tidak** melanjutkan mencari varian "D" yang kebetulan bagus di data ini (itu justru overfitting).
+**Spesifikasi varian B (dibekukan & di-commit sebelum dijalankan):** universe EUR, JPY, GBP, AUD, NZD, CAD, NOK, SEK vs USD (CHF dikecualikan); rebalance akhir bulan; *carry* = suku bunga kebijakan BIS negara i − AS; *momentum* = log(S[t−1]/S[t−12]) (12 bulan tanpa bulan terakhir); *value* = −(perubahan 5 tahun log kurs riil), kurs riil = S × CPI_i / CPI_AS dengan CPI BIS di-lag 2 bulan; tiap sleeve berbobot ranking cross-sectional netral-dolar (Σ|w| = 2), diskalakan ke volatilitas sama, dirata-rata 1/3, lalu total ke 8%/thn; biaya spread penuh per turnover, swap aktual + markup 1%/thn. Tanpa tuning. Kriteria lulus sama dengan varian lain.
+
+Total konfigurasi yang dicatat diuji: ~11 (dipakai untuk Deflated Sharpe). **Kesimpulan jujur**: tidak ada strategi sederhana yang kami uji memiliki edge yang kuat dan stabil setelah biaya ritel pada 2016–2026. Varian C (multi-aset) paling menjanjikan dan konsisten dengan literatur — diversifikasi lintas kelas aset lebih berharga daripada mengutak-atik indikator — tetapi belum memenuhi ambang. Sesuai komitmen awal, kami **tidak** melanjutkan mencari varian "D" yang kebetulan bagus di data ini (itu justru overfitting).
 
 ## 5. Desain sistem yang dihasilkan riset
 
