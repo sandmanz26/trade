@@ -10,7 +10,7 @@
 
 1. **Tidak ada sistem yang bisa menjamin profit.** 74–89% akun ritel CFD/forex merugi (ESMA 2018) [V]. Penyebab utama: leverage berlebih, overtrading di timeframe pendek, dan tidak ada *edge* yang terukur.
 2. **Sumber return FX yang paling banyak bukti akademisnya**: *trend-following/time-series momentum*, *carry*, dan *value*. **Namun ketiganya melemah tajam setelah dipublikasikan.** Hutchinson et al. (2022) menemukan Sharpe out-of-sample neto sejak ~2010: momentum −0,18, momentum cross-sectional −0,77, carry −0,10, value +0,28 (tidak signifikan) [V].
-3. **Uji kami sendiri mengonfirmasi hal ini.** Pada 7 pair major, strategi trend-following breakout dan benchmark TSMOM murni sama-sama **negatif sejak 2016** setelah biaya. Dua varian alternatif yang ditetapkan sebelumnya dari literatur (Dollar Carry dan TSMOM multi-aset) juga **tidak lolos** kriteria yang kami tetapkan sebelum pengujian.
+3. **Uji kami sendiri mengonfirmasi hal ini.** Pada 7 pair major, strategi trend-following breakout dan benchmark TSMOM murni sama-sama **negatif sejak 2016** setelah biaya. Tiga varian alternatif yang ditetapkan sebelumnya dari literatur (Dollar Carry; Carry+Value+Momentum 1/N; TSMOM multi-aset) juga **tidak lolos** kriteria yang kami tetapkan sebelum pengujian. Biaya ritel (terutama markup swap broker) adalah faktor penentu: varian kombinasi faktor hanya Sharpe +0,09 bahkan tanpa biaya, dan −0,34 dengan biaya ritel.
 4. **Karena itu sistem dibangun "riset dulu, baru trading"**: agen hanya boleh membuka posisi pada pair yang lolos validasi walk-forward out-of-sample, dengan risiko kecil (0,5%/posisi) dan banyak rem pengaman. Saat ini hanya **USDCAD** yang berstatus *watch* (bukti lemah → risiko 50%). Ini perilaku yang disengaja: **tidak ada bukti = tidak trading.**
 5. **Platform untuk pengguna di Indonesia**: MetaTrader 5 + paket Python resmi `MetaTrader5` (hanya Windows) di **broker berizin**. OANDA v20 API **tidak tersedia** untuk divisi yang melayani Indonesia (OANDA Global Markets/BVI) [V].
 6. **Regulasi**: sejak 10 Jan 2025 derivatif valas (PUVA) diawasi **Bank Indonesia**, bukan OJK [V]. PADG 26/2025 (berlaku 1 Des 2025) mengatur "Expert Advisor" (robot trading). Broker wajib memastikan EA yang dipakai nasabah berasal dari *Penasihat Derivatif PUVA* yang disetujui BI (Pasal 33), dengan batas transisi 1 Okt 2027 bagi pemegang izin lama [V]. **Bot buatan sendiri kemungkinan besar termasuk definisi ini — minta konfirmasi tertulis broker sebelum memakai mode otomatis di akun nyata.**
@@ -105,9 +105,25 @@ Kriteria lulus (ditetapkan sebelum uji): Sharpe neto 2005–2026 ≥ 0,3 **dan**
 |---|---|---|---|---|---|---|---|---|
 | A. Dollar carry (LRV 2014), target vol 8% | −0,25 | −0,29 | −1,12 | −0,16 | +0,28 | −53% | 0,00 | ❌ |
 | C. TSMOM 12 bln multi-aset (7 FX + emas, Brent, S&P500, DAX, Nikkei), target vol 10% | +0,18 | +0,31 | +0,46 | −0,10 | +0,06 | −27% | 0,16 | ❌ |
-| B. Carry+Value+Momentum 1/N | *spesifikasi dibekukan 19 Des 2026 (lihat di bawah); hasil menyusul* | | | | | | | — |
+| B. Carry+Value+Momentum 1/N (8 mata uang vs USD), target vol 8% | −0,34 | −0,22 | −0,40 | −0,45 | −0,31 | −58% | 0,00 | ❌ |
 
 **Spesifikasi varian B (dibekukan & di-commit sebelum dijalankan):** universe EUR, JPY, GBP, AUD, NZD, CAD, NOK, SEK vs USD (CHF dikecualikan); rebalance akhir bulan; *carry* = suku bunga kebijakan BIS negara i − AS; *momentum* = log(S[t−1]/S[t−12]) (12 bulan tanpa bulan terakhir); *value* = −(perubahan 5 tahun log kurs riil), kurs riil = S × CPI_i / CPI_AS dengan CPI BIS di-lag 2 bulan; tiap sleeve berbobot ranking cross-sectional netral-dolar (Σ|w| = 2), diskalakan ke volatilitas sama, dirata-rata 1/3, lalu total ke 8%/thn; biaya spread penuh per turnover, swap aktual + markup 1%/thn. Tanpa tuning. Kriteria lulus sama dengan varian lain.
+
+**Diagnosis varian B (setelah hasil final dicatat — bukan tuning, aturan tidak diubah):**
+
+| Komponen (Sharpe 2005–26) | Harga saja | Harga + carry, tanpa markup (institusi) |
+|---|---|---|
+| Carry | +0,01 | **+0,28** (positif di keempat subperiode; 2021–26: +0,83) |
+| Momentum (12−1 bln) | −0,14 | −0,09 |
+| Value (5 thn kurs riil) | +0,12 | −0,06 (2016–20: +0,35; 2005–11: −1,15) |
+
+| Skenario biaya untuk kombinasi B | Sharpe 2005–26 | Max DD |
+|---|---|---|
+| Biaya ritel penuh (hasil resmi) | −0,34 | −58% |
+| Tanpa markup swap, spread tetap | −0,02 | −34% |
+| Tanpa biaya sama sekali (ideal) | +0,09 | −26% |
+
+Tafsiran: (1) implementasi konsisten dengan literatur — carry adalah satu-satunya komponen yang positif secara konsisten, momentum FX mati sesudah 2010 (sejalan dengan Hutchinson et al.: −0,77), value hanya bekerja di sebagian periode; (2) **markup swap ritel (~1%/thn per kaki, pada eksposur kotor ~2,6x) menghabiskan ~2,6%/thn** — jauh lebih besar dari spread. Strategi faktor FX yang bekerja untuk institusi dengan biaya pendanaan murah praktis tidak bisa ditiru di akun CFD ritel. Mengadopsi "carry saja" sekarang adalah pilihan *setelah melihat data* (snooping) dan, setelah markup ritel, edge-nya juga hampir habis — karena itu **tidak** diadopsi.
 
 Total konfigurasi yang dicatat diuji: ~11 (dipakai untuk Deflated Sharpe). **Kesimpulan jujur**: tidak ada strategi sederhana yang kami uji memiliki edge yang kuat dan stabil setelah biaya ritel pada 2016–2026. Varian C (multi-aset) paling menjanjikan dan konsisten dengan literatur — diversifikasi lintas kelas aset lebih berharga daripada mengutak-atik indikator — tetapi belum memenuhi ambang. Sesuai komitmen awal, kami **tidak** melanjutkan mencari varian "D" yang kebetulan bagus di data ini (itu justru overfitting).
 
@@ -141,7 +157,7 @@ Total konfigurasi yang dicatat diuji: ~11 (dipakai untuk Deflated Sharpe). **Kes
 
 1. Jalankan mode **paper** minimal 3–6 bulan; bandingkan hasil nyata dengan ekspektasi backtest.
 2. Bila ingin melangkah ke strategi multi-aset (varian C), perlu broker yang menyediakan CFD emas/indeks dan uji ulang dengan **tabel swap broker Anda sendiri**.
-3. Tambahkan data CPI untuk menguji varian B (carry+value+momentum 1/N) — satu kali, dengan kriteria yang sama.
+3. Varian B sudah diuji (gagal). Jika suatu saat Anda punya akses biaya pendanaan rendah (mis. akun dengan swap mendekati suku bunga antarbank, atau futures valas), varian *carry* layak diuji ulang **secara prospektif** (paper trading ke depan), bukan dengan mengulang backtest pada data yang sama.
 4. Jangan menaikkan risiko per trade untuk "mengejar" return; itu jalur yang membuat 74–89% trader ritel rugi.
 
 ## Daftar pustaka utama

@@ -1,5 +1,5 @@
 {
-  "n_trials_counted": 10,
+  "n_trials_counted": 11,
   "variants": {
     "A_dollar_carry": {
       "full_2005_2026": {
@@ -105,6 +105,61 @@
       "positive_subperiods": 3,
       "deflated_sharpe_prob": 0.158,
       "passed_prespecified_rule": false
+    },
+    "B_carry_value_momentum_1N": {
+      "full_2005_2026": {
+        "sharpe": -0.34,
+        "ann_ret": -0.0282,
+        "ann_vol": 0.0832,
+        "max_dd": -0.5783,
+        "skew": -0.51,
+        "kurt": 6.03,
+        "n_days": 5233
+      },
+      "subperiods": {
+        "2005-2011": {
+          "sharpe": -0.22,
+          "ann_ret": -0.0187,
+          "ann_vol": 0.0848,
+          "max_dd": -0.2188,
+          "skew": -1.81,
+          "kurt": 15.59,
+          "n_days": 1343
+        },
+        "2012-2015": {
+          "sharpe": -0.4,
+          "ann_ret": -0.0323,
+          "ann_vol": 0.0806,
+          "max_dd": -0.2699,
+          "skew": 0.07,
+          "kurt": 1.1,
+          "n_days": 1042
+        },
+        "2016-2020": {
+          "sharpe": -0.45,
+          "ann_ret": -0.0375,
+          "ann_vol": 0.0843,
+          "max_dd": -0.3635,
+          "skew": 0.2,
+          "kurt": 4.48,
+          "n_days": 1299
+        },
+        "2021-2026": {
+          "sharpe": -0.31,
+          "ann_ret": -0.0259,
+          "ann_vol": 0.0826,
+          "max_dd": -0.2625,
+          "skew": -0.28,
+          "kurt": 1.3,
+          "n_days": 1549
+        }
+      },
+      "positive_subperiods": 0,
+      "deflated_sharpe_prob": 0.0,
+      "passed_prespecified_rule": false,
+      "avg_gross_leverage": 2.63,
+      "annual_cost_drag": 0.0098,
+      "sleeve_start": "2006-09-21"
     }
   }
 }
