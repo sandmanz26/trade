@@ -1,0 +1,13 @@
+# Inti
+pandas>=2.0
+numpy>=1.24
+requests>=2.31
+pyyaml>=6.0
+# Antarmuka web sederhana
+streamlit>=1.30
+# Opsional: ringkasan riset berbasis AI (Claude)
+anthropic>=0.40
+# Opsional (khusus Windows + terminal MetaTrader 5 terpasang):
+# MetaTrader5>=5.0.45
+# Pengujian
+pytest>=7.0

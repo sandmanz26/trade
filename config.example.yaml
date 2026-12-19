@@ -1,0 +1,31 @@
+# Salin ke config.yaml lalu sesuaikan. Nilai yang tidak ditulis memakai default aman di forex_agent/config.py.
+broker: paper            # paper (simulasi) | mt5 (MetaTrader 5, Windows) | oanda (v20 practice)
+mode: approval           # approval = Anda menyetujui tiap sinyal di UI | auto = eksekusi otomatis
+account_currency: USD
+paper_starting_balance: 10000
+universe: [EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF, NZDUSD]
+loop_interval_minutes: 60
+# i_understand_live_risk: false   # wajib true untuk mode auto di akun LIVE
+
+risk:
+  risk_per_trade: 0.005    # 0,5% ekuitas per posisi
+  max_open_positions: 4
+  max_total_risk: 0.03
+  daily_loss_limit: 0.02
+  drawdown_reduce: 0.10
+  max_drawdown: 0.20
+  max_leverage: 3.0
+
+research:
+  refresh_days: 7
+  use_ai_brief: true       # aktif hanya bila ANTHROPIC_API_KEY tersedia
+
+mt5:
+  login: 0                 # nomor akun MT5
+  server: ""               # nama server broker, mis. "NamaBroker-Demo"
+  path: ""                 # opsional: path terminal64.exe
+  symbol_suffix: ""        # mis. ".m" bila simbol broker "EURUSD.m"
+
+oanda:
+  environment: practice
+  account_id: ""
