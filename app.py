@@ -13,9 +13,16 @@ import streamlit as st
 
 from forex_agent.agent import ForexAgent
 from forex_agent.backtest import run_backtest, walk_forward
-from forex_agent.config import load_config, save_config
+from forex_agent.brief import today as brief_today
+from forex_agent.brief import trigger_text
+from forex_agent.capital import capital_table
+from forex_agent.config import RISK_PROFILES, apply_profile, load_config, save_config
 from forex_agent.data import get_history
-from forex_agent.research import carry_series, fetch_rate_history
+from forex_agent.journal import reset_paper_account
+from forex_agent.notify import Notifier
+from forex_agent.readiness import STAGES, current_stage, gate
+from forex_agent.reporting import tax_export, usdidr_now, yearly_summary
+from forex_agent.research import carry_series, fetch_calendar, fetch_rate_history
 
 SERIES_1 = "#257de0"     # warna seri tunggal (biru)
 CRITICAL = "#ec4647"     # drawdown
@@ -32,7 +39,9 @@ def line_chart(df: pd.DataFrame, x: str, y: str, title: str, color: str = SERIES
     """Satu seri, garis 2px, tooltip saat hover, grid samar."""
     hover = alt.selection_point(fields=[x], nearest=True, on="pointerover", empty=False)
     base = alt.Chart(df).encode(x=alt.X(f"{x}:T", title=None))
-    line = base.mark_line(strokeWidth=2, color=color).encode(y=alt.Y(f"{y}:Q", title=title, scale=alt.Scale(zero=False)))
+    axis_fmt = ",.0f" if df[y].abs().max() >= 100 else ".3f"
+    line = base.mark_line(strokeWidth=2, color=color).encode(
+        y=alt.Y(f"{y}:Q", title=title, scale=alt.Scale(zero=False), axis=alt.Axis(format=axis_fmt)))
     pts = base.mark_point(size=60, filled=True, color=color).encode(
         y=f"{y}:Q", opacity=alt.condition(hover, alt.value(1), alt.value(0)),
         tooltip=[alt.Tooltip(f"{x}:T", title="Tanggal"), alt.Tooltip(f"{y}:Q", title=title, format=fmt)],
@@ -53,21 +62,58 @@ j = agent.j
 
 st.title("💱 Forex Agent — riset dulu, baru trading")
 live = False
+broker_ok = True
 try:
     live = agent.broker.is_live
 except Exception as exc:  # noqa: BLE001
-    st.error(f"Broker '{cfg['broker']}' belum bisa dihubungkan: {exc}")
+    broker_ok = False
+    st.error(f"Broker '{cfg['broker']}' belum bisa dihubungkan: {exc}. Periksa tab Pengaturan.")
+stage = current_stage(cfg, live)
 mode_txt = "OTOMATIS" if cfg["mode"] == "auto" else "PERSETUJUAN MANUAL"
-banner = f"Broker: **{cfg['broker'].upper()}**{' — 🔴 AKUN LIVE (UANG NYATA)' if live else ' (simulasi/demo)'} · Mode: **{mode_txt}**"
+banner = (f"Tahap **{STAGES[stage]}** · Broker **{cfg['broker'].upper()}**"
+          f"{' — 🔴 UANG NYATA' if live else ''} · Mode **{mode_txt}** · Profil risiko **{cfg.get('risk_profile', 'kustom')}**")
 (st.error if live else st.info)(banner)
 st.caption("⚠️ Trading forex berleverage berisiko tinggi; 74–89% akun ritel CFD merugi (ESMA). "
-           "Tidak ada sistem yang menjamin profit. Gunakan simulasi/demo minimal 3–6 bulan sebelum memakai uang nyata.")
+           "Tidak ada sistem yang menjamin profit. Sistem ini sengaja TIDAK trading bila tidak ada bukti.")
 
-tab_dash, tab_sig, tab_res, tab_carry, tab_bt, tab_log, tab_set = st.tabs(
-    ["📊 Dashboard", "🔔 Sinyal", "🔬 Riset", "📈 Carry (prospektif)", "🧪 Backtest", "📒 Jurnal", "⚙️ Pengaturan"])
 
-# ---------------------------------------------------------------- DASHBOARD
-with tab_dash:
+@st.cache_data(ttl=3600, show_spinner=False)
+def _usdidr() -> float | None:
+    return usdidr_now(cfg)
+
+
+def idr(amount: float) -> str:
+    if cfg.get("account_currency", "USD").upper() == "IDR":
+        return ""
+    rate = _usdidr()
+    return f"≈ Rp{amount * rate / 1e6:,.1f} jt" if rate and cfg.get("account_currency", "USD").upper() == "USD" else ""
+
+
+def account_snapshot():
+    acct = agent.broker.get_account()
+    acct["peak_equity"] = max(float(j.get("peak_equity", acct["equity"])), acct["equity"])
+    return acct, agent.broker.get_positions()
+
+
+tab_home, tab_sig, tab_res, tab_rapor, tab_carry, tab_bt, tab_log, tab_set = st.tabs(
+    ["🏠 Beranda", "🔔 Sinyal", "🔬 Riset", "🎓 Rapor & Kesiapan", "📈 Carry (prospektif)", "🧪 Backtest",
+     "📒 Log", "⚙️ Pengaturan"])
+
+# ---------------------------------------------------------------- BERANDA
+with tab_home:
+    rep_home = j.latest_research()
+    if not rep_home:
+        st.subheader("👋 Mulai di sini")
+        st.markdown(
+            "1. **Jalankan riset** — agen menguji strategi di 15 tahun data dan memilih pair yang punya bukti.\n"
+            "2. **Biarkan berjalan di simulasi (paper)** dengan *persetujuan manual*. Aktifkan notifikasi Telegram "
+            "di Pengaturan agar sinyal tidak terlewat.\n"
+            "3. **Pantau tab Rapor & Kesiapan** — pindah ke akun demo/live hanya bila semua kriteria terpenuhi.")
+        if st.button("🔬 Jalankan riset pertama (±1–2 menit)", type="primary"):
+            with st.spinner("Mengunduh data & menguji strategi..."):
+                agent.research(force=True)
+            st.rerun()
+
     c1, c2, c3 = st.columns(3)
     if c1.button("▶️ Jalankan 1 siklus sekarang", width="stretch"):
         with st.spinner("Agen bekerja (riset bila perlu, cek sinyal, kelola posisi)..."):
@@ -77,7 +123,7 @@ with tab_dash:
     if c2.button("▶️ Lanjutkan agen" if paused else "⏸️ Jeda agen", width="stretch"):
         j.set("paused", not paused)
         st.rerun()
-    if c3.button("⛔ Tutup semua posisi agen", width="stretch", type="secondary"):
+    if c3.button("⛔ Tutup semua posisi agen", width="stretch"):
         st.session_state["confirm_close"] = True
     if st.session_state.get("confirm_close"):
         st.warning("Yakin menutup SEMUA posisi milik agen?")
@@ -90,30 +136,54 @@ with tab_dash:
             st.session_state["confirm_close"] = False
             st.rerun()
 
+    acct, pos = (None, [])
+    if broker_ok:
+        try:
+            acct, pos = account_snapshot()
+        except Exception as exc:  # noqa: BLE001
+            st.warning(f"Tidak dapat membaca akun: {exc}")
+    if acct:
+        m = st.columns(4)
+        m[0].metric("Ekuitas", f"{acct['equity']:,.2f} {acct['currency']}")
+        if idr(acct["equity"]):
+            m[0].caption(idr(acct["equity"]))
+        m[1].metric("Drawdown dari puncak", f"{acct['equity'] / acct['peak_equity'] - 1:.2%}",
+                    help=f"Risiko dipotong di −{cfg['risk']['drawdown_reduce']:.0%}, kill-switch di −{cfg['risk']['max_drawdown']:.0%}")
+        m[2].metric("Posisi terbuka", len(pos))
+        m[3].metric("Menunggu persetujuan", len(j.signals(status="pending")))
+
+    st.subheader("Hari ini")
+    events_home = []
     try:
-        acct = agent.broker.get_account()
-        peak = float(j.get("peak_equity", acct["equity"]))
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Ekuitas", f"{acct['equity']:,.2f} {acct['currency']}")
-        m2.metric("Saldo", f"{acct['balance']:,.2f}")
-        m3.metric("Drawdown dari puncak", f"{acct['equity'] / peak - 1:.2%}" if peak else "0%")
-        m4.metric("Status agen", "JEDA" if paused else "AKTIF", help=f"Siklus terakhir: {j.get('last_cycle', '-')}")
-        pos = agent.broker.get_positions()
+        events_home = fetch_calendar(cfg) if cfg["research"].get("use_calendar") else []
+    except Exception:  # noqa: BLE001
+        pass
+    for lvl, txt in brief_today(j, cfg, acct, events_home, pos):
+        {"ok": st.success, "warn": st.warning, "action": st.warning}.get(lvl, st.info)(txt)
+
+    if acct and rep_home:
+        caps = [r for r in capital_table(rep_home, cfg, agent.broker.mid_price, acct["equity"])
+                if r["status"] in ("approved", "watch")]
+        short = [r for r in caps if not r["cukup"]]
+        if short:
+            st.error("💰 Modal belum cukup untuk lot minimum pada: " + ", ".join(
+                f"{r['pair']} (butuh ±{r['modal_minimum']:,.0f} {cfg['account_currency']} {idr(r['modal_minimum'])})"
+                for r in short) + ". Agen akan menolak sinyal di pair ini alih-alih menaikkan risiko. "
+                "Lihat kalkulator modal di Pengaturan.")
+
+    if pos:
         st.subheader("Posisi terbuka")
-        if pos:
-            st.dataframe(pd.DataFrame(pos)[["pair", "side", "units", "entry", "stop", "unrealized_pl", "open_time"]],
-                         width="stretch", hide_index=True)
-        else:
-            st.write("Tidak ada posisi terbuka.")
-    except Exception as exc:  # noqa: BLE001
-        st.warning(f"Tidak dapat membaca akun: {exc}")
+        st.dataframe(pd.DataFrame(pos)[["pair", "side", "units", "entry", "stop", "unrealized_pl", "open_time"]],
+                     width="stretch", hide_index=True)
 
     an = j.get("last_analysis")
     if an:
-        st.subheader("Analisis terbaru per pair (siklus terakhir)")
-        st.dataframe(pd.DataFrame(an), width="stretch", hide_index=True)
-        st.caption("Agen hanya bertindak pada pair dengan boleh_trade = True (lolos riset), "
-                   "dan hanya bila sinyal BUY/SELL lolos semua filter risiko.")
+        with st.expander("Analisis per pair (siklus terakhir)"):
+            df_an = pd.DataFrame(an)
+            df_an["yang ditunggu agen"] = [trigger_text(a) for a in an]
+            st.dataframe(df_an[[c for c in ["pair", "status_riset", "sinyal", "harga", "skor_tren",
+                                            "yang ditunggu agen", "bar"] if c in df_an]],
+                         width="stretch", hide_index=True)
 
     eq = pd.DataFrame(j.equity_curve())
     if len(eq) > 1:
@@ -205,6 +275,65 @@ with tab_res:
             st.subheader("Headline terbaru")
             for h in rep.get("headlines", [])[:15]:
                 st.markdown(f"- {h}")
+
+# ---------------------------------------------------------------- RAPOR & KESIAPAN
+with tab_rapor:
+    st.markdown("Keputusan memakai uang nyata harus berdasarkan **bukti yang terkumpul**, bukan perasaan "
+                "setelah beberapa trade untung. Tab ini membandingkan hasil nyata dengan ekspektasi riset.")
+    rep_r = j.latest_research()
+    eq_now = acct["equity"] if acct else 0.0
+    caps_r = [r for r in capital_table(rep_r, cfg, agent.broker.mid_price, eq_now)
+              if r["status"] in ("approved", "watch")] if broker_ok and rep_r else []
+    need = max([r["modal_minimum"] for r in caps_r], default=None)
+    g = gate(cfg, j, stage, rep_r, eq_now, need)
+    if g["next"]:
+        st.subheader(f"Gerbang: {STAGES[stage]} → {STAGES[g['next']]}")
+        st.caption(f"Tahap ini dimulai {g['since'][:10]} ({g['days']} hari).")
+        st.dataframe(pd.DataFrame([{"": "✅" if c["ok"] else "⏳", "Kriteria": c["kriteria"], "Saat ini": c["nilai"]}
+                                   for c in g["criteria"]]), width="stretch", hide_index=True)
+        if g["passed"]:
+            st.success(f"Semua kriteria terpenuhi. Anda boleh mempertimbangkan pindah ke {STAGES[g['next']]} "
+                       "dengan profil risiko Konservatif terlebih dahulu.")
+        else:
+            st.warning("Belum lulus. Tetap di tahap ini — kesabaran adalah bagian dari strategi.")
+        if g.get("eta_years_for_trades"):
+            st.info(f"⏱️ Ekspektasi riset: ±{g['expected']['trades_per_year']:.1f} trade/tahun pada pair yang lolos. "
+                    f"Mengumpulkan bukti trade yang cukup butuh ±{g['eta_years_for_trades']:.1f} tahun lagi. "
+                    "Strategi tren harian memang jarang trading — itu disengaja (biaya rendah, sinyal berkualitas).")
+    else:
+        st.subheader("Tahap: akun live")
+        st.dataframe(pd.DataFrame([{"": "✅" if c["ok"] else "⚠️", "Pemeriksaan": c["kriteria"], "Saat ini": c["nilai"]}
+                                   for c in g["criteria"]]), width="stretch", hide_index=True)
+
+    st.subheader("Rapor: hasil nyata vs ekspektasi riset")
+    sc, ex = g["scorecard"], g["expected"]
+    rows = [{"Ukuran": "Jumlah trade selesai", "Nyata": sc["trades"],
+             "Ekspektasi riset": f"±{ex['trades_per_year']:.1f}/tahun" if ex else "-"},
+            {"Ukuran": "Win rate", "Nyata": f"{sc['win_rate']:.0%}" if "win_rate" in sc else "-",
+             "Ekspektasi riset": f"{ex['win_rate']:.0%}" if ex else "-"},
+            {"Ukuran": "Rata-rata hasil per trade (R)", "Nyata": f"{sc['avg_r']:+.2f}R" if "avg_r" in sc else "-",
+             "Ekspektasi riset": f"{ex['avg_r']:+.2f}R" if ex else "-"},
+            {"Ukuran": "Profit factor", "Nyata": f"{sc['profit_factor']:.2f}" if "profit_factor" in sc else "-",
+             "Ekspektasi riset": "-"},
+            {"Ukuran": f"Total P/L ({cfg['account_currency']})", "Nyata": f"{sc['total_pnl']:+,.2f}",
+             "Ekspektasi riset": "-"}]
+    st.dataframe(pd.DataFrame(rows).astype(str), width="stretch", hide_index=True)
+    st.caption("R = untung/rugi dibagi risiko awal trade. +1R berarti untung sebesar risiko yang diambil. "
+               "Win rate trend-following memang rendah (±35–45%); profit datang dari sedikit tren besar.")
+    if sc["per_pair"]:
+        st.dataframe(pd.DataFrame([{"pair": k, **v} for k, v in sc["per_pair"].items()]), width="stretch",
+                     hide_index=True)
+
+    st.subheader("🧾 Ekspor untuk pelaporan pajak (SPT)")
+    st.caption("Keuntungan derivatif dilaporkan di SPT tahunan (tarif progresif PPh Pasal 17, bukan PPh final). "
+               "Kurs USD/IDR memakai penutupan hari exit. Ini alat bantu pencatatan, bukan nasihat pajak.")
+    exp_df = tax_export(j.trades(limit=100_000), cfg)
+    if exp_df.empty:
+        st.write("Belum ada trade selesai.")
+    else:
+        st.dataframe(yearly_summary(exp_df), width="stretch", hide_index=True)
+        st.download_button("⬇️ Unduh CSV semua trade selesai", exp_df.to_csv(index=False).encode("utf-8"),
+                           file_name="forex_agent_trades_pajak.csv", mime="text/csv")
 
 # ---------------------------------------------------------------- CARRY PROSPEKTIF
 with tab_carry:
@@ -305,7 +434,7 @@ with tab_bt:
         st.dataframe(pd.DataFrame(wf["windows"]), width="stretch", hide_index=True)
         st.dataframe(res.trades_frame(), width="stretch", hide_index=True)
 
-# ---------------------------------------------------------------- JURNAL
+# ---------------------------------------------------------------- LOG
 with tab_log:
     st.subheader("Trade")
     tr = j.trades()
@@ -323,25 +452,150 @@ with tab_log:
 # ---------------------------------------------------------------- PENGATURAN
 with tab_set:
     st.markdown("Perubahan disimpan ke `config.yaml`. Rahasia (token/password) **hanya** di file `.env`.")
-    with st.form("settings"):
-        broker = st.selectbox("Broker", ["paper", "mt5", "oanda"], index=["paper", "mt5", "oanda"].index(cfg["broker"]),
-                              help="paper = simulasi lokal; mt5 = MetaTrader 5 (Windows); oanda = OANDA v20 (practice)")
-        mode = st.radio("Mode eksekusi", ["approval", "auto"], index=0 if cfg["mode"] == "approval" else 1,
-                        format_func=lambda m: "Persetujuan manual (disarankan)" if m == "approval" else "Otomatis penuh")
-        risk = st.slider("Risiko per posisi (% ekuitas)", 0.1, 2.0, cfg["risk"]["risk_per_trade"] * 100, 0.1)
-        maxpos = st.slider("Maks posisi terbuka", 1, 8, cfg["risk"]["max_open_positions"])
-        maxdd = st.slider("Kill-switch drawdown (%)", 5, 40, int(cfg["risk"]["max_drawdown"] * 100))
-        universe = st.multiselect("Pair yang diriset", ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF",
-                                                       "NZDUSD", "EURJPY", "GBPJPY", "AUDJPY", "EURGBP", "EURCHF"],
-                                  default=cfg["universe"])
-        bal = st.number_input("Modal awal simulasi (paper)", 100.0, 10_000_000.0, float(cfg["paper_starting_balance"]))
-        live_ack = st.checkbox("Saya memahami risiko akun LIVE (wajib untuk mode otomatis di akun nyata)",
-                               value=bool(cfg.get("i_understand_live_risk", False)))
-        if st.form_submit_button("💾 Simpan"):
-            cfg.update(broker=broker, mode=mode, universe=universe, paper_starting_balance=bal,
-                       i_understand_live_risk=live_ack)
-            cfg["risk"].update(risk_per_trade=risk / 100, max_open_positions=maxpos, max_drawdown=maxdd / 100)
-            save_config(cfg)
-            st.cache_resource.clear()
-            st.success("Tersimpan. Memuat ulang agen...")
-            st.rerun()
+    s_prof, s_broker, s_tg, s_cap, s_sim = st.tabs(["Profil risiko", "Broker & mode", "Notifikasi Telegram",
+                                                    "Kalkulator modal", "Simulasi"])
+
+    def _save(msg="Tersimpan. Memuat ulang agen..."):
+        save_config(cfg)
+        st.cache_resource.clear()
+        st.success(msg)
+        st.rerun()
+
+    with s_prof:
+        names = list(RISK_PROFILES) + ["kustom"]
+        cur = cfg.get("risk_profile", "standar") if cfg.get("risk_profile") in names else "kustom"
+        prof = st.radio("Profil risiko", names, index=names.index(cur),
+                        format_func=lambda n: RISK_PROFILES[n]["label"] if n in RISK_PROFILES else "Kustom — atur sendiri")
+        if prof in RISK_PROFILES:
+            r = RISK_PROFILES[prof]["risk"]
+            st.dataframe(pd.DataFrame([
+                {"Aturan": "Risiko per posisi", "Nilai": f"{r['risk_per_trade']:.2%} ekuitas"},
+                {"Aturan": "Maks posisi terbuka", "Nilai": r["max_open_positions"]},
+                {"Aturan": "Maks total risiko terbuka", "Nilai": f"{r['max_total_risk']:.1%}"},
+                {"Aturan": "Stop entry baru bila rugi harian", "Nilai": f"{r['daily_loss_limit']:.0%}"},
+                {"Aturan": "Risiko dipotong 50% pada drawdown", "Nilai": f"{r['drawdown_reduce']:.0%}"},
+                {"Aturan": "Kill-switch pada drawdown", "Nilai": f"{r['max_drawdown']:.0%}"},
+                {"Aturan": "Maks leverage", "Nilai": f"{r['max_leverage']:.0f}x"}]).astype(str), width="stretch",
+                hide_index=True)
+            if st.button("💾 Terapkan profil"):
+                apply_profile(cfg, prof)
+                _save()
+        else:
+            with st.form("custom_risk"):
+                risk = st.slider("Risiko per posisi (% ekuitas)", 0.1, 1.0, min(cfg["risk"]["risk_per_trade"] * 100, 1.0), 0.05,
+                                 help="Dibatasi maks 1%: riset menunjukkan risiko lebih besar menaikkan peluang kebangkrutan.")
+                maxpos = st.slider("Maks posisi terbuka", 1, 8, cfg["risk"]["max_open_positions"])
+                maxdd = st.slider("Kill-switch drawdown (%)", 5, 30, int(cfg["risk"]["max_drawdown"] * 100))
+                if st.form_submit_button("💾 Simpan"):
+                    cfg["risk"].update(risk_per_trade=risk / 100, max_open_positions=maxpos, max_drawdown=maxdd / 100,
+                                       drawdown_reduce=min(cfg["risk"]["drawdown_reduce"], maxdd / 200))
+                    cfg["risk_profile"] = "kustom"
+                    _save()
+
+    with s_broker:
+        with st.form("broker_form"):
+            broker = st.selectbox("Broker", ["paper", "mt5", "oanda"], index=["paper", "mt5", "oanda"].index(cfg["broker"]),
+                                  help="paper = simulasi lokal; mt5 = MetaTrader 5 (Windows); oanda = OANDA v20 (practice)")
+            mode = st.radio("Mode eksekusi", ["approval", "auto"], index=0 if cfg["mode"] == "approval" else 1,
+                            format_func=lambda m: "Persetujuan manual (disarankan)" if m == "approval" else "Otomatis penuh")
+            universe = st.multiselect("Pair yang diriset", ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF",
+                                                           "NZDUSD", "EURJPY", "GBPJPY", "AUDJPY", "EURGBP"],
+                                      default=cfg["universe"],
+                                      help="Menambah pair = lebih banyak uji = lebih besar peluang 'lolos karena kebetulan'.")
+            confirmed = st.checkbox("Broker saya sudah mengonfirmasi TERTULIS bahwa bot otomatis via MT5/API diizinkan "
+                                    "(PADG BI 26/2025 Pasal 31–33)",
+                                    value=bool((cfg.get("compliance") or {}).get("broker_confirmed_bot")))
+            live_ack = st.checkbox("Saya memahami risiko akun LIVE (wajib untuk mode otomatis di akun nyata)",
+                                   value=bool(cfg.get("i_understand_live_risk", False)))
+            if st.form_submit_button("💾 Simpan"):
+                if mode == "auto" and broker != "paper" and not confirmed:
+                    st.error("Mode otomatis di broker nyata memerlukan konfirmasi tertulis broker. "
+                             "Gunakan mode persetujuan manual sampai konfirmasi diperoleh.")
+                else:
+                    cfg.update(broker=broker, mode=mode, universe=universe, i_understand_live_risk=live_ack)
+                    cfg.setdefault("compliance", {})["broker_confirmed_bot"] = confirmed
+                    _save()
+        if stage != "live":
+            g2 = gate(cfg, j, stage, j.latest_research(), acct["equity"] if acct else 0.0, None)
+            if g2["next"] and not g2["passed"]:
+                st.warning(f"Kriteria kelulusan ke {STAGES[g2['next']]} belum terpenuhi "
+                           f"({sum(c['ok'] for c in g2['criteria'])}/{len(g2['criteria'])}). Lihat tab Rapor & Kesiapan "
+                           "sebelum mengganti broker.")
+        st.caption("MT5: isi `mt5.login`, `mt5.server` di config.yaml dan `MT5_PASSWORD` di .env; jalankan di Windows "
+                   "dengan terminal MT5 terbuka. OANDA: `OANDA_API_TOKEN` & `OANDA_ACCOUNT_ID` di .env.")
+
+    with s_tg:
+        tg = cfg.setdefault("notifications", {}).setdefault("telegram", {})
+        st.markdown(
+            "1. Di Telegram, buka **@BotFather** → `/newbot` → salin token.\n"
+            "2. Tulis `TELEGRAM_BOT_TOKEN=token_anda` di file `.env`, lalu muat ulang halaman ini.\n"
+            "3. Kirim pesan apa saja (mis. `halo`) ke bot Anda, lalu klik **Cari chat ID**.\n"
+            "4. Aktifkan, simpan, lalu jalankan agen latar belakang (`python -m forex_agent run`) — tombol "
+            "Setujui/Tolak di Telegram diproses oleh proses itu.")
+        n = Notifier(cfg, j)
+        st.write("Token bot:", "✅ ditemukan di .env" if n.token else "❌ belum ada")
+        if n.token and st.button("🔎 Cari chat ID"):
+            try:
+                found = n.discover_chat_ids()
+                st.write(found or "Tidak ada pesan. Kirim pesan ke bot Anda dulu.")
+                if found:
+                    tg["chat_id"] = str(found[0]["chat_id"])
+            except Exception as exc:  # noqa: BLE001
+                st.error(f"Gagal menghubungi Telegram: {exc}")
+        with st.form("tg_form"):
+            chat = st.text_input("Chat ID", value=str(tg.get("chat_id", "")))
+            enabled = st.checkbox("Aktifkan notifikasi", value=bool(tg.get("enabled")))
+            evs = st.multiselect("Kirim notifikasi untuk", ["signal", "trade", "risk", "daily", "error"],
+                                 default=tg.get("events", ["signal", "trade", "risk", "daily", "error"]),
+                                 format_func={"signal": "Sinyal baru (dengan tombol Setujui/Tolak)",
+                                              "trade": "Eksekusi & penutupan posisi", "risk": "Peringatan risiko/kill-switch",
+                                              "daily": "Ringkasan harian (±07:00 WIB)", "error": "Gangguan sistem"}.get)
+            if st.form_submit_button("💾 Simpan"):
+                tg.update(chat_id=chat.strip(), enabled=enabled, events=evs)
+                _save()
+        if n.enabled and st.button("📨 Kirim pesan uji"):
+            st.write("Terkirim ✅" if n.send("✅ Uji notifikasi Forex Agent berhasil.") else "Gagal — lihat tab Log.")
+
+    with s_cap:
+        st.markdown("Lot terkecil broker ritel = **0,01 lot (1.000 unit)**. Dengan stop berbasis ATR harian, "
+                    "modal minimum agar 1 lot minimum tetap dalam batas risiko adalah:")
+        rep_c = j.latest_research()
+        if rep_c and broker_ok:
+            eq_in = st.number_input(f"Modal yang Anda rencanakan ({cfg['account_currency']})", 100.0, 10_000_000.0,
+                                    float(acct["equity"]) if acct else 10_000.0, step=500.0)
+            rows = capital_table(rep_c, cfg, agent.broker.mid_price, eq_in)
+            st.dataframe(pd.DataFrame([{"Pair": r["pair"], "Status riset": r["status"], "Stop (pip)": r["stop_pip"],
+                                        "Risiko efektif": f"{r['risiko_efektif']:.2%}"
+                                        + ("" if r["status"] != "rejected" else " (seandainya lolos)"),
+                                        f"Modal minimum ({cfg['account_currency']})": f"{r['modal_minimum']:,.0f}",
+                                        "≈ Rupiah": idr(r["modal_minimum"]),
+                                        "Modal Anda cukup?": "✅" if r["cukup"] else "❌"} for r in rows]),
+                         width="stretch", hide_index=True)
+            st.caption("Jika modal belum cukup, jangan menaikkan risiko per posisi — itu jalan tercepat menuju "
+                       "kerugian besar. Tetap di simulasi sambil menabung modal, atau pilih broker dengan lot lebih kecil "
+                       "(beberapa broker menyediakan akun cent/nano).")
+        else:
+            st.write("Jalankan riset terlebih dahulu.")
+
+    with s_sim:
+        st.markdown("Akun simulasi (paper) memakai harga nyata dengan spread & slippage tersimulasi.")
+        with st.form("sim_form"):
+            bal = st.number_input(f"Modal awal simulasi ({cfg['account_currency']})", 100.0, 10_000_000.0,
+                                  float(cfg["paper_starting_balance"]), step=500.0)
+            st.caption("Perubahan modal baru berlaku setelah akun simulasi di-reset.")
+            if st.form_submit_button("💾 Simpan"):
+                cfg["paper_starting_balance"] = bal
+                _save()
+        if st.button("♻️ Reset akun simulasi"):
+            st.session_state["confirm_sim_reset"] = True
+        if st.session_state.get("confirm_sim_reset"):
+            st.warning("Semua posisi simulasi, riwayat ekuitas, dan trade paper akan dihapus. Lanjutkan?")
+            a, b = st.columns(2)
+            if a.button("Ya, reset"):
+                reset_paper_account(j, cfg)
+                st.session_state["confirm_sim_reset"] = False
+                st.cache_resource.clear()
+                st.rerun()
+            if b.button("Batal", key="sim_cancel"):
+                st.session_state["confirm_sim_reset"] = False
+                st.rerun()

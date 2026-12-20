@@ -72,3 +72,20 @@ def test_agent_paused_does_nothing(offline):
     a = agent_mod.ForexAgent(cfg)
     a.j.set("paused", True)
     assert a.cycle()["actions"] == []
+
+
+def test_telegram_approve_flow_executes_once(offline, monkeypatch):
+    cfg, daily, hourly = offline
+    a = agent_mod.ForexAgent(cfg)
+    monkeypatch.setattr(a, "_extra_filters", lambda *x: [])
+    from forex_agent.strategy import Signal
+    price = float(hourly["close"].iloc[-1])
+    sig = Signal("EURUSD", "BUY", price, stop=price - 0.01, atr=0.004, trend_score=1.0,
+                 params=cfg["strategy"]["default_params"])
+    monkeypatch.setattr(agent_mod, "latest_signal", lambda *x, **k: sig)
+    a.cycle()
+    sid = a.j.signals(status="pending")[0]["id"]
+    assert "dieksekusi" in a.handle_telegram("callback", f"ok:{sid}")
+    assert "tidak dieksekusi" in a.handle_telegram("callback", f"ok:{sid}")  # klik ganda tidak membuka posisi kedua
+    assert len(a.broker.get_positions()) == 1
+    assert "dijeda" in a.handle_telegram("command", "/jeda") and a.j.get("paused") is True

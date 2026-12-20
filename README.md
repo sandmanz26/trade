@@ -6,6 +6,8 @@ Agen trading forex sederhana yang **meriset dulu** (validasi walk-forward, suku 
 
 ## Isi
 - [`docs/RESEARCH.md`](docs/RESEARCH.md) — laporan riset mendalam (platform, regulasi Indonesia, bukti akademis strategi, hasil uji kami).
+- [`docs/PRODUCT.md`](docs/PRODUCT.md) — tinjauan produk: persona, prinsip, temuan audit, metrik, roadmap.
+- `scripts/windows/` — peluncur Windows (pasang, buka UI, jalankan agen).
 - `forex_agent/` — kode agen: data, strategi, backtest walk-forward, manajemen risiko, riset, broker (paper/MT5/OANDA), jurnal.
 - `app.py` — antarmuka web (Streamlit).
 - `scripts/strategy_lab.py` — uji satu kali varian strategi yang ditetapkan sebelumnya dari literatur.
@@ -33,8 +35,15 @@ Agen trading forex sederhana yang **meriset dulu** (validasi walk-forward, suku 
 ```
 **Strategi:** trend-following breakout Donchian di bar harian, hanya searah skor tren multi-horizon (momentum 3/6/12 bulan + EMA50/200), stop & trailing berbasis ATR, tanpa target profit tetap. **Risiko default:** 0,5%/posisi, maks 4 posisi, maks 3% total risiko, maks 3 posisi searah per mata uang, leverage ≤ 3x, rugi harian 2% → stop, drawdown 10% → risiko dipotong, 20% → kill-switch.
 
+## Yang perlu Anda ketahui sebelum mulai
+- **Modal minimum.** Lot terkecil broker = 0,01 lot. Dengan stop berbasis ATR harian, modal minimum agar agen bisa trading sesuai aturan risikonya adalah **±Rp46–90 juta per pair** pada profil Standar, dan dua kali lipat pada profil Konservatif. Cek angka terbaru di **Pengaturan → Kalkulator modal**. Di bawah itu, agen menolak sinyal dan tidak menaikkan risiko.
+- **Frekuensi rendah.** Pada pair yang lolos riset saat ini, ekspektasinya ±3–4 trade per tahun. Itu disengaja.
+- **Jalur aman.** Simulasi → demo → live, masing-masing dengan **gerbang kelulusan** di tab **🎓 Rapor & Kesiapan**.
+
 ## Instalasi
-Butuh Python 3.10+.
+**Windows (disarankan, termasuk untuk MT5):** klik dua kali `scripts\windows\pasang.bat`, lalu `mulai_ui.bat`. Agar agen berjalan terus dan menerima perintah Telegram, jalankan `mulai_agen.bat`. Untuk menyala otomatis saat login, daftarkan di Task Scheduler (petunjuk ada di dalam file).
+
+**Manual (semua OS).** Butuh Python 3.10+.
 ```bash
 pip install -r requirements.txt
 ```
@@ -70,6 +79,35 @@ python -m forex_agent backtest USDCAD
 ```bash
 python -m forex_agent carry
 ```
+```bash
+python -m forex_agent hari-ini
+```
+```bash
+python -m forex_agent kesiapan
+```
+
+## Antarmuka
+| Tab | Isi |
+|---|---|
+| 🏠 Beranda | **Hari ini** dalam bahasa awam: kesehatan agen, hasil riset, tindakan yang Anda perlukan, dan *apa yang ditunggu agen* (mis. "BUY bila harga TUTUP di atas 1.44811"). Juga ekuitas (USD & Rupiah), peringatan modal, dan posisi terbuka. |
+| 🔔 Sinyal | Setujui atau tolak sinyal, beserta alasan lengkapnya. |
+| 🔬 Riset | Hasil walk-forward per pair, suku bunga, COT, kalender, berita, ringkasan AI. |
+| 🎓 Rapor & Kesiapan | Gerbang kelulusan Paper → Demo → Live, rapor hasil nyata vs ekspektasi riset, dan **ekspor CSV untuk SPT** (P/L dalam Rupiah). |
+| 📈 Carry | Pelacak prospektif strategi carry. |
+| ⚙️ Pengaturan | Profil risiko (Konservatif/Standar/Kustom), broker & mode, Telegram, kalkulator modal, reset simulasi. |
+
+## Notifikasi & persetujuan lewat Telegram
+1. Buat bot di **@BotFather** dan tulis `TELEGRAM_BOT_TOKEN=...` di `.env`.
+2. Kirim pesan apa saja ke bot Anda, lalu buka **Pengaturan → Notifikasi Telegram → Cari chat ID** (atau jalankan `python -m forex_agent telegram-setup`). Aktifkan, lalu simpan.
+3. Jalankan agen latar belakang (`python -m forex_agent run` / `mulai_agen.bat`).
+
+Anda akan menerima:
+- sinyal baru dengan tombol **✅ Setujui / ❌ Tolak**;
+- notifikasi eksekusi dan penutupan posisi;
+- peringatan kill-switch dan gangguan sistem;
+- ringkasan harian sekitar 07:00 WIB.
+
+Perintah: `/status`, `/hari_ini`, `/sinyal`, `/jeda`, `/lanjut`. Hanya chat ID yang terdaftar yang dilayani.
 
 ## Pelacak carry prospektif (portofolio bayangan)
 Strategi carry gagal di backtest dengan biaya ritel, tetapi komponen carry-nya positif untuk biaya institusi (lihat `docs/RESEARCH.md` §4.3). Bukti baru yang jujur hanya bisa datang dari kinerja **ke depan**. Karena itu agen melacak portofolio carry bayangan:

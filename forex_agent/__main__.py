@@ -8,6 +8,9 @@
   approve ID | reject ID   Setujui/tolak sinyal (mode approval)
   pause | resume      Jeda/lanjutkan agen
   close-all           Tutup semua posisi milik agen
+  hari-ini            Ringkasan hari ini dalam bahasa awam
+  kesiapan            Rapor kinerja & gerbang kelulusan Paper -> Demo -> Live
+  telegram-setup      Cari chat_id Anda & kirim pesan uji (kirim pesan ke bot Anda dulu)
   carry               Perbarui & tampilkan pelacak prospektif carry (portofolio bayangan)
   carry-reset         Hapus riwayat pelacak carry dan mulai ulang dari hari ini
 """
@@ -64,6 +67,29 @@ def main(argv: list[str]) -> int:
         print("Agen dilanjutkan.")
     elif cmd == "close-all":
         agent.close_all()
+    elif cmd == "hari-ini":
+        from .brief import as_text, today
+        acct = agent.broker.get_account()
+        acct["peak_equity"] = float(agent.j.get("peak_equity", acct["equity"]))
+        print(as_text(today(agent.j, cfg, acct, None, agent.broker.get_positions())))
+    elif cmd == "kesiapan":
+        from .readiness import current_stage, gate
+        acct = agent.broker.get_account()
+        g = gate(cfg, agent.j, current_stage(cfg, agent.broker.is_live), agent.j.latest_research(),
+                 acct["equity"], None)
+        print(json.dumps(g, indent=2, default=str))
+    elif cmd == "telegram-setup":
+        from .notify import Notifier
+        n = Notifier(cfg, agent.j)
+        if not n.token:
+            print("Isi TELEGRAM_BOT_TOKEN di file .env dulu (buat bot lewat @BotFather).")
+            return 1
+        found = n.discover_chat_ids()
+        print("Chat yang mengirim pesan ke bot:", found or "tidak ada — kirim pesan apa saja ke bot Anda lalu ulangi.")
+        if found and not n.chat_id:
+            print(f"Isi notifications.telegram.chat_id: {found[0]['chat_id']} di config.yaml (atau via UI Pengaturan).")
+        if n.enabled:
+            print("Pesan uji terkirim." if n.send("✅ Forex Agent terhubung ke Telegram.") else "Gagal mengirim pesan uji.")
     elif cmd in ("carry", "carry-reset"):
         from .carry_tracker import CarryTracker
         src = None if cfg.get("broker", "paper") == "paper" else agent.broker

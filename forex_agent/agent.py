@@ -10,6 +10,7 @@ Agen bertindak pada bar HARIAN yang sudah tutup; sinyal yang sama tidak diproses
 """
 from __future__ import annotations
 
+import threading
 import time
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -20,9 +21,10 @@ from .brokers import make_broker
 from .config import load_config
 from .data import get_history
 from .journal import Journal, now_iso
+from .notify import HELP, Notifier, poll_forever
 from .research import approved_pairs, fetch_calendar, research_is_stale, run_research
 from .risk import RiskManager, quote_to_account_rate
-from .strategy import Signal, latest_signal, trailing_stop
+from .strategy import Signal, compute_features, latest_signal, trailing_stop
 
 
 def closed_bars(df: pd.DataFrame, timeframe: str = "D1") -> pd.DataFrame:
@@ -39,7 +41,9 @@ class ForexAgent:
         self.cfg = cfg or load_config()
         self.j = Journal(self.cfg["paths"]["db_abs"])
         self.risk = RiskManager(self.cfg)
+        self.notifier = Notifier(self.cfg, self.j)
         self._broker = None
+        self._lock = threading.RLock()  # cycle/execute dari UI, Telegram, dan loop tidak boleh tumpang tindih
 
     @property
     def broker(self):
@@ -93,11 +97,36 @@ class ForexAgent:
             self.j.update_trade(t["id"], status="closed", exit_time=now_iso(), exit=ev.get("exit_price"),
                                 pnl=ev.get("pnl"), note=ev.get("reason", "ditutup di broker (stop/TP/manual)"))
             pnl = ev.get("pnl")
-            self.log(f"Posisi {t['pair']} {t['side']} tertutup ({ev.get('reason', 'di broker')})"
-                     + (f", P/L {pnl:,.2f}" if pnl is not None else ""))
+            msg = (f"Posisi {t['pair']} {t['side']} tertutup ({ev.get('reason', 'di broker')})"
+                   + (f", P/L {pnl:,.2f} {self.cfg['account_currency']}" if pnl is not None else ""))
+            self.log(msg)
+            self.notifier.send(("🟢 " if (pnl or 0) > 0 else "🔴 ") + msg, "trade")
 
     # ------------------------------------------------------------ siklus utama
     def cycle(self) -> dict:
+        with self._lock:
+            summary = self._cycle()
+        self._daily_brief()
+        return summary
+
+    def _daily_brief(self) -> None:
+        """Ringkasan harian ke Telegram, sekali per hari (setelah 00:00 UTC = 07:00 WIB)."""
+        today = datetime.now(timezone.utc).date().isoformat()
+        if not self.notifier.enabled or self.j.get("daily_brief_sent") == today:
+            return
+        try:
+            from .brief import as_text, today as brief_today
+            acct = self.broker.get_account()
+            acct["peak_equity"] = float(self.j.get("peak_equity", acct["equity"]))
+            events = fetch_calendar(self.cfg) if self.cfg["research"].get("use_calendar") else []
+            txt = as_text(brief_today(self.j, self.cfg, acct, events, self.broker.get_positions()))
+            if self.notifier.send(f"📋 Ringkasan harian Forex Agent\nEkuitas {acct['equity']:,.2f} {acct['currency']}\n{txt}",
+                                  "daily"):
+                self.j.set("daily_brief_sent", today)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Ringkasan harian gagal: {exc}", "WARN")
+
+    def _cycle(self) -> dict:
         summary = {"time": now_iso(), "actions": []}
         if self.j.get("paused", False):
             self.log("Agen dalam status JEDA — siklus dilewati.")
@@ -129,6 +158,9 @@ class ForexAgent:
                     self.j.update_trade(t["id"], status="closed", exit_time=now_iso(), exit=res.get("exit_price"),
                                         pnl=res.get("pnl"), note="; ".join(sig.reasons))
                     self.log(f"TUTUP {p['pair']} {p['side']}: {sig.reasons[-1]} | P/L {res.get('pnl', 0):,.2f}")
+                    self.notifier.send(f"{'🟢' if (res.get('pnl') or 0) > 0 else '🔴'} Posisi {p['pair']} "
+                                       f"{p['side']} ditutup: {sig.reasons[-1]}. P/L {res.get('pnl', 0):,.2f} "
+                                       f"{self.cfg['account_currency']}", "trade")
                     summary["actions"].append(f"close {p['pair']}")
                     continue
                 new_stop = trailing_stop(df, p["side"], t["entry_time"], p["stop"] or t["stop"],
@@ -145,6 +177,14 @@ class ForexAgent:
         ks = self.risk.kill_switch(acct["equity"], acct["peak_equity"])
         if ks:
             self.log(ks, "WARN")
+            day = datetime.now(timezone.utc).date().isoformat()
+            if self.j.get("kill_switch_day") != day:
+                from .readiness import current_stage
+                stage = current_stage(self.cfg, self.broker.is_live)
+                self.j.set(f"kill_switch_hits_{stage}", int(self.j.get(f"kill_switch_hits_{stage}", 0)) + 1)
+                self.j.set("kill_switch_day", day)
+            self.notifier.send("⛔ " + ks + " Tinjau hasil & riset sebelum melanjutkan.", "risk",
+                               dedupe_key=f"ks-{day}")
             summary["actions"].append("kill-switch")
             return summary
         dd_mult = 0.5 if acct["drawdown"] <= -self.cfg["risk"]["drawdown_reduce"] else 1.0
@@ -208,8 +248,10 @@ class ForexAgent:
                 pos_view.append({"pair": pair, "side": "long" if sig.action == "BUY" else "short",
                                  "risk_amount": dec.risk_amount, "notional": 0})
             else:
-                self.j.add_signal(sig.to_dict(), "pending", dec.reasons, dec.units, dec.risk_amount)
+                sid = self.j.add_signal(sig.to_dict(), "pending", dec.reasons, dec.units, dec.risk_amount)
                 self.log(f"Sinyal {sig.action} {pair} menunggu persetujuan Anda ({dec.units:,.0f} unit).")
+                self.notifier.send(self._signal_text(sid), "signal",
+                                   buttons=[[("✅ Setujui", f"ok:{sid}"), ("❌ Tolak", f"no:{sid}")]])
                 summary["actions"].append(f"pending {sig.action} {pair}")
         self._expire_pending()
         return summary
@@ -236,8 +278,18 @@ class ForexAgent:
             try:
                 df = closed_bars(get_history(pair, self.cfg, source=self._data_source()))
                 sig = latest_signal(pair, df, self.cfg["strategy"], params)
+                f = compute_features(df, self.cfg["strategy"], params).iloc[-1]
+                th = self.cfg["strategy"]["min_trend_score"]
+                atr = float(f["atr"]) if f["atr"] == f["atr"] else None
+                # level pemicu untuk bar BERIKUTNYA: channel N bar terakhir termasuk bar ini
+                hi = float(df["high"].tail(int(params["entry_lookback"])).max())
+                lo = float(df["low"].tail(int(params["entry_lookback"])).min())
                 out.append({"pair": pair, "status_riset": d.get("status", "-"), "sinyal": sig.action,
                             "harga": round(sig.price, 5), "skor_tren": sig.trend_score,
+                            "arah": "naik" if sig.trend_score >= th else "turun" if sig.trend_score <= -th else "datar",
+                            "pemicu_buy": round(hi, 5), "pemicu_sell": round(lo, 5),
+                            "jarak_buy_atr": round((hi - sig.price) / atr, 2) if atr else None,
+                            "jarak_sell_atr": round((sig.price - lo) / atr, 2) if atr else None,
                             "bar": sig.bar_time[:10], "alasan": " | ".join(sig.reasons),
                             "boleh_trade": pair in tradeable})
             except Exception as exc:  # noqa: BLE001
@@ -265,7 +317,26 @@ class ForexAgent:
 
     # ------------------------------------------------------------ eksekusi
     def execute(self, signal_id: int) -> dict:
-        s = self.j.query("SELECT * FROM signals WHERE id=?", (signal_id,))[0]
+        with self._lock:
+            return self._execute(signal_id)
+
+    def _signal_text(self, sid: int) -> str:
+        import json
+        s = self.j.query("SELECT * FROM signals WHERE id=?", (sid,))[0]
+        why = json.loads(s["reasons"])
+        return (f"🔔 Sinyal #{sid}: {s['action']} {s['pair']} @ {s['price']:.5f}\n"
+                f"Stop {s['stop']:.5f} · {s['units']:,.0f} unit (~{s['units'] / 100_000:.2f} lot) · "
+                f"risiko {s['risk_amount']:,.2f} {self.cfg['account_currency']}\n"
+                + "\n".join(f"• {r}" for r in why[:4])
+                + f"\nBroker: {self.cfg['broker']}. Kedaluwarsa ±20 jam.")
+
+    def _execute(self, signal_id: int) -> dict:
+        rows = self.j.query("SELECT * FROM signals WHERE id=?", (signal_id,))
+        if not rows:
+            return {"ok": False, "reason": "sinyal tidak ditemukan"}
+        s = rows[0]
+        if s["status"] not in ("pending", "approved"):
+            return {"ok": False, "reason": f"status sinyal sudah '{s['status']}'"}
         side = "long" if s["action"] == "BUY" else "short"
         px = self.broker.get_price(s["pair"])
         cur = px["ask"] if side == "long" else px["bid"]
@@ -275,13 +346,14 @@ class ForexAgent:
                 or abs(cur - s["price"]) > 0.5 * stop_dist:
             self.j.set_signal_status(signal_id, "stale")
             self.log(f"Sinyal #{signal_id} {s['pair']} kedaluwarsa: harga sudah bergerak jauh ({cur:.5f}).", "WARN")
-            return {"ok": False, "reason": "stale"}
+            return {"ok": False, "reason": "harga sudah bergerak terlalu jauh dari harga sinyal — dibatalkan demi keamanan"}
         try:
             res = self.broker.place_market_order(s["pair"], side, s["units"], s["stop"],
                                                  comment=f"forex-agent #{signal_id}")
         except Exception as exc:  # noqa: BLE001
             self.j.set_signal_status(signal_id, "error")
             self.log(f"Order {s['pair']} gagal: {exc}", "ERROR")
+            self.notifier.send(f"❗ Order {s['pair']} gagal: {exc}", "error")
             return {"ok": False, "reason": str(exc)}
         conv = quote_to_account_rate(s["pair"], self.cfg["account_currency"], self.broker.mid_price, res["fill_price"])
         self.j.open_trade(broker=self.broker.name, broker_id=str(res["id"]), pair=s["pair"], side=side,
@@ -291,9 +363,14 @@ class ForexAgent:
         self.j.set_signal_status(signal_id, "executed")
         self.log(f"EKSEKUSI {s['action']} {s['pair']} {s['units']:,.0f} unit @ {res['fill_price']:.5f}, "
                  f"stop {s['stop']:.5f} [{self.broker.name}{' LIVE' if self.broker.is_live else ''}]")
+        self.notifier.send(f"✅ Tereksekusi: {s['action']} {s['pair']} {s['units']:,.0f} unit @ {res['fill_price']:.5f}, "
+                           f"stop {s['stop']:.5f} [{self.broker.name}{' LIVE' if self.broker.is_live else ''}]", "trade")
         return {"ok": True, **res}
 
     def reject(self, signal_id: int) -> None:
+        rows = self.j.query("SELECT status FROM signals WHERE id=?", (signal_id,))
+        if not rows or rows[0]["status"] != "pending":
+            return
         self.j.set_signal_status(signal_id, "rejected")
         self.log(f"Sinyal #{signal_id} ditolak oleh pengguna.")
 
@@ -306,19 +383,76 @@ class ForexAgent:
                                     exit=res.get("exit_price"), pnl=res.get("pnl"), note="ditutup manual (close-all)")
         self.log("Semua posisi agen ditutup.", "WARN")
 
+    # ------------------------------------------------------------ Telegram
+    def handle_telegram(self, kind: str, value: str) -> str | None:
+        if kind == "callback" and ":" in value:
+            act, sid = value.split(":", 1)
+            if not sid.isdigit():
+                return None
+            if act == "ok":
+                res = self.execute(int(sid))
+                return f"Sinyal #{sid}: " + ("dieksekusi ✅" if res.get("ok") else f"tidak dieksekusi — {res.get('reason')}")
+            if act == "no":
+                self.reject(int(sid))
+                return f"Sinyal #{sid} ditolak."
+            return None
+        cmd = value.split()[0].lower().split("@")[0] if value else ""
+        if cmd in ("/start", "/bantuan", "/help"):
+            return HELP
+        if cmd == "/jeda":
+            self.j.set("paused", True)
+            return "⏸️ Agen dijeda. Ketik /lanjut untuk melanjutkan."
+        if cmd == "/lanjut":
+            self.j.set("paused", False)
+            return "▶️ Agen dilanjutkan."
+        if cmd == "/sinyal":
+            pend = self.j.signals(status="pending")
+            if not pend:
+                return "Tidak ada sinyal yang menunggu persetujuan."
+            for s in pend:
+                self.notifier.send(self._signal_text(s["id"]), "info",
+                                   buttons=[[("✅ Setujui", f"ok:{s['id']}"), ("❌ Tolak", f"no:{s['id']}")]])
+            return None
+        if cmd in ("/status", "/hari_ini"):
+            from .brief import as_text, today as brief_today
+            acct = self.broker.get_account()
+            acct["peak_equity"] = float(self.j.get("peak_equity", acct["equity"]))
+            pos = self.broker.get_positions()
+            head = f"Ekuitas {acct['equity']:,.2f} {acct['currency']} · {len(pos)} posisi terbuka\n"
+            return head + as_text(brief_today(self.j, self.cfg, acct, None, pos))
+        return "Perintah tidak dikenal. " + HELP
+
     # ------------------------------------------------------------ loop
     def run_forever(self) -> None:
         if self.broker.is_live and self.cfg.get("mode") == "auto" and not self.cfg.get("i_understand_live_risk"):
             raise SystemExit("Akun LIVE + mode auto memerlukan `i_understand_live_risk: true` di config.yaml.")
         self.log(f"Agen berjalan: broker={self.broker.name}, mode={self.cfg['mode']}, "
-                 f"interval={self.cfg['loop_interval_minutes']} menit")
-        while True:
-            try:
-                self.j.set("heartbeat", now_iso())
-                self.cycle()
-            except Exception as exc:  # noqa: BLE001
-                self.log(f"Siklus gagal: {exc}\n{traceback.format_exc()}", "ERROR")
-            time.sleep(self.cfg["loop_interval_minutes"] * 60)
+                 f"interval={self.cfg['loop_interval_minutes']} menit, telegram={'aktif' if self.notifier.enabled else 'mati'}")
+        stop = threading.Event()
+        if self.notifier.enabled:
+            threading.Thread(target=poll_forever, args=(self.notifier, self.handle_telegram, stop),
+                             daemon=True).start()
+            self.notifier.send(f"🚀 Forex Agent mulai berjalan (broker {self.broker.name}, mode {self.cfg['mode']}). "
+                               "Ketik /bantuan untuk perintah.", "info")
+        fails = 0
+        try:
+            while True:
+                try:
+                    self.j.set("heartbeat", now_iso())
+                    self.cycle()
+                    fails = 0
+                except Exception as exc:  # noqa: BLE001
+                    fails += 1
+                    self.log(f"Siklus gagal: {exc}\n{traceback.format_exc()}", "ERROR")
+                    if fails in (1, 3, 10):
+                        self.notifier.send(f"❗ Siklus agen gagal ({fails}x berturut-turut): {exc}", "error")
+                # heartbeat tetap diperbarui selama menunggu agar UI tahu proses masih hidup
+                end = time.time() + self.cfg["loop_interval_minutes"] * 60
+                while time.time() < end:
+                    time.sleep(min(60, max(1, end - time.time())))
+                    self.j.set("heartbeat", now_iso())
+        finally:
+            stop.set()
 
 
 def eval_params(trade: dict, cfg: dict) -> dict:

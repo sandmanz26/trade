@@ -162,10 +162,18 @@ class RiskManager:
             risk_amt *= scale
             why.append(f"Ukuran dikurangi {1 - scale:.0%} karena batas leverage {self.r['max_leverage']}x.")
 
-        units = float(int(units))
-        if units < 1:
-            why.append("Ukuran posisi terlalu kecil.")
+        # realisme broker: kelipatan lot & lot minimum (0,01 lot = 1.000 unit)
+        step = float(self.r.get("lot_step_units", 1000) or 1)
+        min_units = float(self.r.get("min_units", 1000) or 1)
+        raw_units = units
+        units = float(int(units // step) * step)
+        if units < min_units:
+            need = min_units / max(raw_units, 1e-9) * equity
+            why.append(f"Modal belum cukup untuk {pair}: lot minimum ({min_units:,.0f} unit) akan berisiko "
+                       f"{risk_frac * min_units / max(raw_units, 1e-9):.2%} > batas {risk_frac:.2%}. "
+                       f"Butuh ekuitas ±{need:,.0f} {self.cfg['account_currency']}.")
             return d
+        risk_amt *= units / raw_units
         d.approved, d.units, d.risk_amount = True, units, risk_amt
         stop_pips = abs(signal.price - signal.stop) / pip_size(pair)
         why.append(f"Disetujui: {units:,.0f} unit (~{units / 100_000:.2f} lot), risiko "

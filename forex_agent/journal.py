@@ -118,3 +118,16 @@ class Journal:
         rep = json.loads(rows[0]["report"])
         rep["_ts"] = rows[0]["ts"]
         return rep
+
+
+def reset_paper_account(journal: "Journal", cfg: dict) -> None:
+    """Reset akun simulasi: posisi, saldo, riwayat ekuitas, trade & sinyal paper."""
+    journal.execute("DELETE FROM paper_positions")
+    journal.execute("DELETE FROM equity")
+    journal.execute("DELETE FROM trades WHERE broker='paper'")
+    journal.execute("DELETE FROM signals")
+    for k in ("peak_equity", "day_start_equity", "day", "stage_start_paper", "kill_switch_hits_paper"):
+        journal.execute("DELETE FROM state WHERE key=?", (k,))
+    journal.execute("DELETE FROM state WHERE key LIKE 'last_bar_%'")
+    journal.set("paper_balance", float(cfg["paper_starting_balance"]))
+    journal.log(f"Akun simulasi di-reset ke {cfg['paper_starting_balance']:,.2f}.", "WARN")

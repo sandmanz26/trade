@@ -7,7 +7,19 @@ universe: [EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF, NZDUSD]
 loop_interval_minutes: 60
 # i_understand_live_risk: false   # wajib true untuk mode auto di akun LIVE
 
+risk_profile: standar    # konservatif | standar | kustom (atur lewat UI Pengaturan)
+
+notifications:
+  telegram:
+    enabled: false
+    chat_id: ""            # isi via UI atau `python -m forex_agent telegram-setup`
+
+compliance:
+  broker_confirmed_bot: false   # true HANYA bila broker mengonfirmasi tertulis bot otomatis diizinkan
+
 risk:
+  min_units: 1000          # lot minimum broker (0,01 lot); akun cent: sesuaikan
+  lot_step_units: 1000
   risk_per_trade: 0.005    # 0,5% ekuitas per posisi
   max_open_positions: 4
   max_total_risk: 0.03

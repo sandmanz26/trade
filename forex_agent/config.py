@@ -68,6 +68,8 @@ DEFAULTS: dict[str, Any] = {
         "no_friday_entry_after_utc": 18,  # tidak buka posisi Jumat setelah 18:00 UTC (risiko gap akhir pekan)
         "max_adverse_carry": 0.02,     # tolak entry yg membayar swap > 2%/thn kecuali skor tren = ±1
         "max_spread_pips": 3.0,
+        "min_units": 1000,             # lot minimum broker (0,01 lot)
+        "lot_step_units": 1000,        # kelipatan lot (0,01 lot)
     },
     "costs": {  # asumsi biaya untuk backtest & paper (pip)
         "spread_pips": {"default": 1.5, "EURUSD": 1.0, "USDJPY": 1.2, "GBPUSD": 1.5,
@@ -75,6 +77,13 @@ DEFAULTS: dict[str, Any] = {
         "slippage_pips": 0.3,
         "swap_markup_annual": 0.01,  # markup swap broker (1%/thn dari notional) di atas selisih suku bunga
     },
+    # Notifikasi & persetujuan dari HP (token bot di .env: TELEGRAM_BOT_TOKEN)
+    "notifications": {"telegram": {"enabled": False, "chat_id": "", "token_env": "TELEGRAM_BOT_TOKEN",
+                                   "events": ["signal", "trade", "risk", "daily", "error"]}},
+    # Gerbang kelulusan Paper -> Demo -> Live
+    "graduation": {"min_days_paper": 90, "min_days_demo": 60, "min_trades": 10},
+    "compliance": {"broker_confirmed_bot": False},  # centang hanya bila ada konfirmasi TERTULIS broker
+    "risk_profile": "standar",
     # Pelacak prospektif carry (portofolio bayangan, tanpa order sungguhan)
     "carry_tracker": {
         "enabled": True,
@@ -149,3 +158,23 @@ def pip_size(pair: str) -> float:
 def spread_pips(cfg: dict, pair: str) -> float:
     sp = cfg["costs"]["spread_pips"]
     return float(sp.get(pair, sp.get("default", 1.5)))
+
+
+# ---- Preset profil risiko (dipilih di UI). "kustom" = nilai risk.* apa adanya.
+RISK_PROFILES: dict[str, dict] = {
+    "konservatif": {"label": "Konservatif — untuk modal yang tidak boleh turun banyak",
+                    "risk": {"risk_per_trade": 0.0025, "max_open_positions": 3, "max_total_risk": 0.015,
+                             "daily_loss_limit": 0.01, "drawdown_reduce": 0.06, "max_drawdown": 0.12,
+                             "max_leverage": 2.0}},
+    "standar": {"label": "Standar (disarankan) — sesuai riset: 0,5% per posisi",
+                "risk": {"risk_per_trade": 0.005, "max_open_positions": 4, "max_total_risk": 0.03,
+                         "daily_loss_limit": 0.02, "drawdown_reduce": 0.10, "max_drawdown": 0.20,
+                         "max_leverage": 3.0}},
+}
+
+
+def apply_profile(cfg: dict, name: str) -> dict:
+    if name in RISK_PROFILES:
+        cfg["risk"].update(RISK_PROFILES[name]["risk"])
+    cfg["risk_profile"] = name
+    return cfg
