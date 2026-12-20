@@ -521,8 +521,38 @@ with tab_set:
                 st.warning(f"Kriteria kelulusan ke {STAGES[g2['next']]} belum terpenuhi "
                            f"({sum(c['ok'] for c in g2['criteria'])}/{len(g2['criteria'])}). Lihat tab Rapor & Kesiapan "
                            "sebelum mengganti broker.")
-        st.caption("MT5: isi `mt5.login`, `mt5.server` di config.yaml dan `MT5_PASSWORD` di .env; jalankan di Windows "
-                   "dengan terminal MT5 terbuka. OANDA: `OANDA_API_TOKEN` & `OANDA_ACCOUNT_ID` di .env.")
+        st.markdown("#### MetaTrader 5")
+        with st.form("mt5_form"):
+            mc = cfg["mt5"]
+            c1, c2, c3 = st.columns(3)
+            login = c1.number_input("Nomor akun (login)", 0, 10**12, int(mc.get("login") or 0), step=1)
+            server = c2.text_input("Server", value=mc.get("server", ""), help="Persis seperti di jendela login MT5, mis. 'NamaBroker-Demo'")
+            suffix = c3.text_input("Akhiran simbol", value=mc.get("symbol_suffix", ""),
+                                   help="Kosongkan untuk deteksi otomatis. Contoh: '.m' bila simbol broker 'EURUSD.m'")
+            acct_type = st.radio("Tipe akun", ["standard", "cent"], index=0 if cfg.get("account_type", "standard") != "cent" else 1,
+                                 horizontal=True,
+                                 format_func=lambda t: "Standar (0,01 lot = 1.000 unit)" if t == "standard"
+                                 else "Cent (0,01 lot = 10 unit — modal minimum 100× lebih kecil)")
+            if st.form_submit_button("💾 Simpan pengaturan MT5"):
+                mc.update(login=int(login), server=server.strip(), symbol_suffix=suffix.strip())
+                cfg["account_type"] = acct_type
+                units = 10 if acct_type == "cent" else 1000
+                cfg["risk"].update(min_units=units, lot_step_units=units)
+                _save()
+        if cfg.get("account_type") == "cent":
+            st.warning("⚖️ Akun cent memungkinkan modal kecil, tetapi PADG BI 26/2025 Pasal 9 menetapkan ukuran kontrak "
+                       "100.000 unit dengan lot minimum 0,01 — akun cent umumnya hanya tersedia di broker **offshore yang "
+                       "tidak berizin BI** (tanpa perlindungan hukum Indonesia). Pakai untuk belajar dengan uang kecil, "
+                       "bukan untuk modal besar.")
+        st.caption("Password MT5 disimpan HANYA di file .env (`MT5_PASSWORD=...`). Paket MetaTrader5 hanya berjalan di "
+                   "Windows dengan terminal MT5 terbuka & tombol **Algo Trading** menyala hijau.")
+        if st.button("🩺 Periksa koneksi MT5"):
+            from forex_agent.brokers.mt5 import diagnose
+            with st.spinner("Memeriksa terminal, akun, dan simbol..."):
+                res = diagnose(cfg)
+            for stt, msg in res:
+                {"ok": st.success, "warn": st.warning, "fail": st.error}[stt](msg)
+        st.caption("OANDA (practice): `OANDA_API_TOKEN` & `OANDA_ACCOUNT_ID` di .env.")
 
     with s_tg:
         tg = cfg.setdefault("notifications", {}).setdefault("telegram", {})

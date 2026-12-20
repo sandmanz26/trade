@@ -93,9 +93,19 @@ class ForexAgent:
                 continue
             if t["broker_id"] in live_ids:
                 continue
-            ev = by_id.get(t["broker_id"], {})
-            self.j.update_trade(t["id"], status="closed", exit_time=now_iso(), exit=ev.get("exit_price"),
-                                pnl=ev.get("pnl"), note=ev.get("reason", "ditutup di broker (stop/TP/manual)"))
+            ev = by_id.get(t["broker_id"])
+            if ev is None and hasattr(self.broker, "closed_position_info"):
+                try:  # broker nyata: ambil P/L lengkap (termasuk swap & komisi) dari riwayat deal
+                    ev = self.broker.closed_position_info(t["broker_id"])
+                except Exception as exc:  # noqa: BLE001
+                    self.log(f"Riwayat deal {t['pair']} belum bisa dibaca: {exc}", "WARN")
+                    continue  # coba lagi di siklus berikutnya
+                if ev is None:
+                    continue  # broker belum mencatat penutupan; jangan tandai tertutup dulu
+            ev = ev or {}
+            self.j.update_trade(t["id"], status="closed", exit_time=ev.get("exit_time") or now_iso(),
+                                exit=ev.get("exit_price"), pnl=ev.get("pnl"),
+                                note=ev.get("reason", "ditutup di broker (stop/TP/manual)"))
             pnl = ev.get("pnl")
             msg = (f"Posisi {t['pair']} {t['side']} tertutup ({ev.get('reason', 'di broker')})"
                    + (f", P/L {pnl:,.2f} {self.cfg['account_currency']}" if pnl is not None else ""))

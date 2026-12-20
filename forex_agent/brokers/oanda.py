@@ -95,6 +95,16 @@ class OandaBroker(Broker):
                         "unrealized_pl": float(t.get("unrealizedPL", 0)), "open_time": t["openTime"]})
         return out
 
+    def closed_position_info(self, position_id) -> dict | None:
+        """P/L lengkap trade yang sudah tertutup (realizedPL + financing/swap)."""
+        t = self._req("GET", f"/v3/accounts/{self.account}/trades/{position_id}").get("trade", {})
+        if t.get("state") != "CLOSED":
+            return None
+        fin = float(t.get("financing", 0) or 0)
+        return {"id": str(position_id), "exit_price": float(t.get("averageClosePrice", 0) or 0),
+                "pnl": float(t.get("realizedPL", 0) or 0) + fin, "swap": fin,
+                "reason": "ditutup di broker (stop/TP/manual)", "exit_time": t.get("closeTime")}
+
     def place_market_order(self, pair, side, units, stop, tp=None, comment=""):
         order = {"type": "MARKET", "instrument": to_instrument(pair),
                  "units": str(int(units) if side == "long" else -int(units)),

@@ -125,6 +125,32 @@ Strategi carry gagal di backtest dengan biaya ritel, tetapi komponen carry-nya p
 | 2b. Demo alternatif | `oanda` — akun **practice** OANDA v20 (bila bisa dibuat) | `OANDA_API_TOKEN`, `OANDA_ACCOUNT_ID` |
 | 3. Live | `mt5` di broker berizin Indonesia | Biarkan `mode: approval` sampai broker mengonfirmasi tertulis bahwa bot otomatis diizinkan (PADG BI 26/2025 Pasal 31–33). Mode `auto` di akun live butuh `i_understand_live_risk: true`. |
 
+### Panduan penyiapan MetaTrader 5 (Windows)
+1. **Pilih broker berizin** (cek di bappebti.go.id dan direktori perizinan Bank Indonesia). Buka **akun demo** dulu.
+2. **Pasang terminal MT5** dari situs broker Anda, lalu login dengan akun demo. Biarkan terminal tetap terbuka.
+3. Nyalakan tombol **Algo Trading** di toolbar MT5 sampai hijau. Cek juga *Tools → Options → Expert Advisors → Allow algorithmic trading*.
+4. Lihat nama simbol di **Market Watch** (Ctrl+M). Kalau namanya seperti `EURUSD.m` atau `EURUSDc`, catat akhirannya (`.m`, `c`). Agen juga mencoba mendeteksinya otomatis.
+5. Di UI → **Pengaturan → Broker & mode**:
+   - isi nomor akun, server, dan akhiran simbol;
+   - pilih tipe akun;
+   - tulis `MT5_PASSWORD=...` di `.env`;
+   - pilih broker `mt5`.
+6. Klik **🩺 Periksa koneksi MT5**, atau jalankan:
+```bash
+python -m forex_agent cek-mt5
+```
+   Pemeriksa ini mengecek:
+   - koneksi ke terminal dan apakah Algo Trading menyala;
+   - jenis akun (demo/live) dan kesesuaian mata uang akun;
+   - simbol tiap pair;
+   - lot minimum dan kelipatannya;
+   - spread saat ini.
+
+   Perbaiki semua yang bertanda ❌ sebelum lanjut.
+7. Biarkan mode **persetujuan manual**. Untung/rugi posisi yang ditutup stop-loss di server broker diambil dari **riwayat deal MT5**, termasuk swap dan komisi.
+
+**Akun cent.** Di akun cent, 0,01 lot hanya 10 unit, jadi modal minimum turun sekitar 100× (±Rp0,5–1 juta per pair). Pilih *Cent* di Pengaturan; agen mengonversi saldo sen (USC) ke USD secara otomatis. ⚖️ Akun cent umumnya hanya ada di broker **offshore yang tidak berizin BI**, karena PADG 26/2025 Pasal 9 menetapkan kontrak 100.000 unit. Pakai untuk belajar dengan uang kecil saja.
+
 Catatan: OANDA v20 **tidak tersedia** untuk akun live penduduk Indonesia (dilayani OANDA Global Markets). Detail di `docs/RESEARCH.md` §1–2.
 
 ## Ringkasan riset AI (opsional)

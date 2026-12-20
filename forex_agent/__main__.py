@@ -10,6 +10,7 @@
   close-all           Tutup semua posisi milik agen
   hari-ini            Ringkasan hari ini dalam bahasa awam
   kesiapan            Rapor kinerja & gerbang kelulusan Paper -> Demo -> Live
+  cek-mt5             Periksa penyiapan MetaTrader 5 (koneksi, Algo Trading, simbol, lot, spread)
   telegram-setup      Cari chat_id Anda & kirim pesan uji (kirim pesan ke bot Anda dulu)
   carry               Perbarui & tampilkan pelacak prospektif carry (portofolio bayangan)
   carry-reset         Hapus riwayat pelacak carry dan mulai ulang dari hari ini
@@ -37,6 +38,14 @@ def main(argv: list[str]) -> int:
         wf = walk_forward(pair, get_history(pair, cfg), cfg, carry_series(pair, fetch_rate_history(cfg)))
         print(json.dumps({"pair": pair, "oos": wf["oos_metrics"], "baseline_default_params": wf["baseline_metrics"],
                           "final_params": wf["final_params"], "n_trials": wf["n_trials"]}, indent=2, default=str))
+        return 0
+    if cmd == "cek-mt5":
+        from .brokers.mt5 import diagnose
+        icon = {"ok": "✅", "warn": "⚠️ ", "fail": "❌"}
+        res = diagnose(cfg)
+        for st, msg in res:
+            print(f"{icon[st]} {msg}")
+        print("\nSiap dipakai." if not any(s == "fail" for s, _ in res) else "\nPerbaiki item ❌ di atas dulu.")
         return 0
     agent = ForexAgent(cfg)
     if cmd == "research":

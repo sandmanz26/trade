@@ -92,8 +92,10 @@ DEFAULTS: dict[str, Any] = {
         "swap_overrides": {},
     },
     "oanda": {"environment": "practice", "account_id": "", "token_env": "OANDA_API_TOKEN"},
+    # standard: 0,01 lot = 1.000 unit | cent: 0,01 lot = 10 unit riil (akun cent, umumnya broker offshore)
+    "account_type": "standard",
     "mt5": {"login": 0, "server": "", "password_env": "MT5_PASSWORD", "path": "", "magic": 260419,
-            "symbol_suffix": ""},
+            "symbol_suffix": "", "account_type": "auto"},
     "paths": {"data_dir": "data", "db": "data/agent.db"},
 }
 
@@ -128,6 +130,15 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
     if path.exists():
         user = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     cfg = _deep_merge(DEFAULTS, user)
+    if cfg.get("account_type") == "cent":
+        user_risk = user.get("risk") or {}
+        cfg["risk"].setdefault("min_units", 10)
+        if "min_units" not in user_risk:
+            cfg["risk"]["min_units"] = 10
+        if "lot_step_units" not in user_risk:
+            cfg["risk"]["lot_step_units"] = 10
+        if (user.get("mt5") or {}).get("account_type") in (None, "auto"):
+            cfg["mt5"]["account_type"] = "cent"
     data_dir = ROOT / cfg["paths"]["data_dir"]
     data_dir.mkdir(parents=True, exist_ok=True)
     cfg["paths"]["data_dir_abs"] = str(data_dir)

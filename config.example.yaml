@@ -32,11 +32,14 @@ research:
   refresh_days: 7
   use_ai_brief: true       # aktif hanya bila ANTHROPIC_API_KEY tersedia
 
+account_type: standard   # standard | cent (akun cent: 0,01 lot = 10 unit; umumnya broker offshore)
+
 mt5:
   login: 0                 # nomor akun MT5
   server: ""               # nama server broker, mis. "NamaBroker-Demo"
   path: ""                 # opsional: path terminal64.exe
-  symbol_suffix: ""        # mis. ".m" bila simbol broker "EURUSD.m"
+  symbol_suffix: ""        # mis. ".m" bila simbol broker "EURUSD.m"; kosong = deteksi otomatis
+  account_type: auto       # auto (deteksi dari mata uang akun, USC = cent) | standard | cent
 
 oanda:
   environment: practice

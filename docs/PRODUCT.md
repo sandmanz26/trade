@@ -63,13 +63,20 @@
 4. **Gerbang 2:** lulus → live dengan profil Konservatif dan persetujuan manual.
 
 ## 7. Roadmap berikutnya (prioritas)
-1. **Sinkronisasi riwayat deal MT5** (`history_deals_get`), agar P/L posisi yang ditutup stop-loss di broker tercatat akurat dan rapor tetap benar di tahap demo/live.
-2. **Dukungan akun cent/nano.** Ini satu-satunya cara jujur untuk melayani persona bermodal kecil (lot efektif 100× lebih kecil).
+1. ✅ *Selesai:* **Sinkronisasi riwayat deal MT5** (profit + swap + komisi + fee, alasan penutupan) dan OANDA (realizedPL + financing). Posisi yang belum tercatat tertutup di broker tidak ditandai tertutup.
+2. ✅ *Selesai:* **Dukungan akun cent** (deteksi otomatis USC, konversi ÷100, lot = kontrak/100), dengan peringatan kepatuhan bahwa akun cent umumnya offshore.
+2b. ✅ *Selesai:* **Pemeriksa penyiapan MT5** (`cek-mt5` / tombol di UI):
+    - koneksi dan Algo Trading;
+    - jenis akun dan kesesuaian mata uang;
+    - simbol per pair, termasuk deteksi akhiran otomatis;
+    - lot minimum dan spread.
+
+    Error order MT5 diterjemahkan ke bahasa Indonesia beserta tindakannya, misalnya kode 10027 → "nyalakan tombol Algo Trading".
 3. **Strategi multi-aset** (varian C riset: emas, indeks) bila broker menyediakan. Diversifikasi adalah sumber perbaikan terbesar menurut riset.
 4. **Installer satu-klik / aplikasi desktop** dan panduan VPS Windows untuk berjalan 24/7.
 5. **Pemberitahuan rilis ulang riset** ("status USDCAD berubah dari watch ke rejected").
 
 ## 8. Keterbatasan yang diketahui
-- Pembacaan swap MT5 dan OANDA, serta P/L posisi yang ditutup di broker nyata, belum diuji dengan akun sungguhan.
+- Adapter MT5 diuji dengan **simulator MT5 tiruan** (`tests/fake_mt5.py`): ID posisi ≠ ID order, simbol berakhiran, akun cent, stop-loss di sisi broker, dan Algo Trading mati. Ini belum diuji dengan terminal MT5 sungguhan karena paket resminya hanya ada untuk Windows. Uji pertama di akun demo dengan `cek-mt5` wajib dilakukan.
 - Telegram diuji dengan API tiruan. Pengiriman nyata butuh token bot pengguna.
 - Data harga gratis (Yahoo) tidak dijamin. Untuk demo/live, data diambil dari broker.
